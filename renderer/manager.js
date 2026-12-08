@@ -1,6 +1,7 @@
 (() => {
   const bridge = window.pluginBridge;
   const $ = id => document.getElementById(id);
+  const t = (key, values) => window.petI18n.t(key, values);
 
   const state = {
     tab: 'market',
@@ -77,7 +78,7 @@
   }, { rootMargin: '120px' });
 
   function invoke(channel, payload) {
-    if (!bridge?.invoke) return Promise.reject(new Error('请在 PI-Desktop 中打开此插件。'));
+    if (!bridge?.invoke) return Promise.reject(new Error(t('manager.host.required')));
     return bridge.invoke(channel, payload);
   }
 
@@ -96,7 +97,7 @@
   function friendlyError(text) {
     const value = String(text || '');
     if (/ERR_CONNECTION_|ERR_NETWORK_|ERR_NAME_NOT_RESOLVED|fetch failed/i.test(value)) {
-      return '社区宠物连接暂时中断，请检查 PI-Desktop 的网络或代理后重试。本机宠物仍可使用。';
+      return t('manager.network.error');
     }
     return value.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
   }
@@ -178,22 +179,22 @@
 
     if (!activePet) {
       activeSpriteRequest++;
-      pill.textContent = '还没有选择宠物';
+      pill.textContent = t('manager.pill.empty');
       pill.classList.add('is-empty');
-      nameEl.textContent = '等一位小伙伴';
+      nameEl.textContent = t('manager.name.empty');
       nameEl.title = '';
       subEl.textContent = state.library.length
-        ? '在「我的宠物」中点选一只并设为当前宠物。'
-        : '去图鉴里，遇见你的小伙伴。';
+        ? t('manager.pick.pet')
+        : t('manager.catalog.visit');
       renderActiveSprite(null);
       return;
     }
 
-    pill.textContent = '正在陪伴你';
+    pill.textContent = t('manager.pill.active');
     pill.classList.remove('is-empty');
     nameEl.textContent = activePet.name;
     nameEl.title = activePet.name;
-    subEl.textContent = activePet.author ? `由 ${activePet.author} 创作，今天也一起开工吧。` : '今天也一起开工吧。';
+    subEl.textContent = activePet.author ? t('manager.active.sub', { author: activePet.author }) : t('manager.active.sub.default');
 
     const cached = activeSprites.get(activePet.id);
     if (cached?.spritesheetBase64) {
@@ -232,14 +233,14 @@
     posterObserver.disconnect();
     const pets = visiblePets();
 
-    $('list-title').textContent = state.tab === 'market' ? '遇见新伙伴' : '我的小伙伴';
+    $('list-title').textContent = t(state.tab === 'market' ? 'manager.list.market' : 'manager.list.library');
     $('result-count').textContent = state.query
-      ? `匹配 ${pets.length} 只`
-      : `本页 ${pets.length} 只`;
+      ? t('manager.count.match', { count: pets.length })
+      : t('manager.count.page', { count: pets.length });
     if (state.tab === 'library' && !state.query) {
-      $('result-count').textContent = `共 ${pets.length} 只`;
+      $('result-count').textContent = t('manager.count.total', { count: pets.length });
     }
-    if (state.tab === 'market' && state.catalogError) $('result-count').textContent = pets.length ? '上次加载的图鉴' : '连接未成功';
+    if (state.tab === 'market' && state.catalogError) $('result-count').textContent = pets.length ? t('manager.count.cached') : t('manager.count.failed');
 
     $('catalog-pages').hidden = state.tab !== 'market' || totalPages <= 1;
     $('page-label').textContent = `${page} / ${totalPages}`;
@@ -251,22 +252,20 @@
       const empty = document.createElement('div');
       empty.className = 'empty-list';
       if (state.tab === 'market' && state.loading && !state.catalogLoaded) {
-        empty.textContent = '正在加载社区图鉴…';
+        empty.textContent = t('manager.loading.catalog');
       } else if (state.tab === 'market' && state.catalogError) {
         const message = document.createElement('p');
-        message.textContent = '社区图鉴暂时无法连接，已下载的宠物不受影响。';
+        message.textContent = t('manager.connection.failed');
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'primary-button';
-        retry.textContent = '重新连接';
+        retry.textContent = t('manager.retry');
         retry.addEventListener('click', () => loadCatalog(page));
         empty.append(message, retry);
       } else if (state.tab === 'library') {
-        empty.textContent = state.query
-          ? '我的宠物中没有找到匹配项。'
-          : '还没有导入的宠物。去社区图鉴挑一只吧。';
+        empty.textContent = state.query ? t('manager.library.no.match') : t('manager.library.empty');
       } else {
-        empty.textContent = '没有找到匹配的宠物。';
+        empty.textContent = t('manager.no.match');
       }
       list.replaceChildren(empty);
       return;
@@ -311,7 +310,7 @@
       if (isCurrent) {
         const current = document.createElement('span');
         current.className = 'pet-current';
-        current.textContent = '✓ 正在陪伴';
+        current.textContent = t('manager.current');
         info.append(current);
       }
       card.append(thumb, info);
@@ -347,21 +346,21 @@
     const isCurrent = isLibrary && detail.id === state.activeId;
 
     $('detail-name').textContent = detail.name || detail.id;
-    $('detail-description').textContent = detail.description || '社区像素宠物素材；导入后仅保存在本机。';
-    $('detail-author').textContent = detail.author || '未提供';
-    $('detail-license').textContent = detail.license || '未单列（仅本机使用）';
-    $('detail-version').textContent = `V${detail.version} 图集`;
+    $('detail-description').textContent = detail.description || t('manager.detail.default');
+    $('detail-author').textContent = detail.author || t('manager.author.missing');
+    $('detail-license').textContent = detail.license || t('manager.license.local');
+    $('detail-version').textContent = t('manager.version', { version: detail.version });
     $('detail-source').href = detail.sourceUrl || 'https://codex-pets.net';
-    $('detail-category').textContent = isLibrary ? '我的本机宠物' : '社区图鉴';
+    $('detail-category').textContent = t(isLibrary ? 'manager.category.local' : 'manager.market');
 
     const warning = $('license-warning');
     warning.hidden = isLibrary && !detail.localOnly;
-    warning.textContent = '站点未提供单只宠物许可或上游校验和；下载后仅保存到本机使用。';
+    warning.textContent = t('manager.license.warning');
 
     $('active-indicator').hidden = !isCurrent;
     $('import-button').hidden = isLibrary;
     $('import-button').disabled = isLibrary || !detail.canImport;
-    $('import-button').textContent = '下载到我的宠物';
+    $('import-button').textContent = t('manager.import');
     $('remove-pet').hidden = !isLibrary;
     $('select-button').hidden = !isLibrary || isCurrent;
     $('preview-sprite').closest('.preview-stage').hidden = !detail.spritesheetBase64;
@@ -399,7 +398,7 @@
       if (state.tab === 'library') renderList();
     } catch (error) {
       if (!silent || state.tab === 'library') {
-        say(error.message || '无法读取本机宠物列表。', true);
+      say(error.message || t('manager.library.error'), true);
       }
     }
   }
@@ -438,7 +437,7 @@
       if (state.tab === 'market') say('');
     } catch (error) {
       if (request === catalogRequest) {
-        state.catalogError = friendlyError(error.message || '社区图鉴暂时不可用。');
+        state.catalogError = friendlyError(error.message || t('manager.catalog.error'));
         if (state.tab === 'market') say(state.catalogError, true);
       }
     } finally {
@@ -456,14 +455,14 @@
     state.selectedId = id;
     renderList();
     detailOpener = Array.from($('pet-list').children).find(card => card.dataset.id === id) || null;
-    say(isLibrary ? '正在读取本地宠物…' : '正在校验并载入宠物预览…');
+    say(isLibrary ? t('manager.read.local') : t('manager.preview.loading'));
     try {
       const detail = await invoke(isLibrary ? 'pet.library.get' : 'pet.site.preview', { id });
       if (request !== previewRequest) return;
       showDetails(detail, isLibrary);
-      say(detail.spritesheetBase64 ? '预览已就绪。' : (isLibrary ? '预览暂不可用。' : '预览暂不可用，仍可直接下载。'));
+      say(detail.spritesheetBase64 ? t('manager.preview.ready') : (isLibrary ? t('manager.preview.unavailable') : t('manager.preview.download')));
     } catch (error) {
-      if (request === previewRequest) say(error.message || '预览加载失败。', true);
+      if (request === previewRequest) say(error.message || t('manager.preview.error'), true);
     }
   }
 
@@ -523,7 +522,7 @@
   });
 
   $('open-widget').addEventListener('click', () => {
-    invoke('pet.widget.open').catch(error => say(error.message || '无法打开悬浮宠物。', true));
+    invoke('pet.widget.open').catch(error => say(error.message || t('manager.widget.error'), true));
   });
 
   $('detail-close').addEventListener('click', closeDetails);
@@ -550,7 +549,7 @@
         syncScaleUI();
       }
     } catch (error) {
-      say(`保存大小失败：${error.message}`, true);
+      say(t('manager.scale.error', { error: error.message }), true);
     }
   });
 
@@ -558,7 +557,7 @@
     const pet = state.detail;
     if (!pet?.canImport || $('import-button').disabled) return;
     $('import-button').disabled = true;
-    $('import-button').textContent = '正在下载…';
+    $('import-button').textContent = t('manager.import.downloading');
     try {
       const result = await invoke('pet.library.import', { id: pet.id });
       state.library = result.pets || state.library;
@@ -572,12 +571,12 @@
         await switchTab('library');
         if (state.tab === 'library' && !state.selectedId) await selectItem(result.pet.id);
       }
-      say(`已下载「${result.pet.name}」。`);
+      say(t('manager.downloaded', { name: result.pet.name }));
     } catch (error) {
-      say(error.message || '下载失败。', true);
+      say(error.message || t('manager.download.error'), true);
       if (state.detail === pet) {
         $('import-button').disabled = false;
-        $('import-button').textContent = '下载到我的宠物';
+        $('import-button').textContent = t('manager.import');
       }
     }
   });
@@ -600,23 +599,23 @@
       syncActiveCompanion();
       renderList();
       if (state.detail === pet) showDetails(pet, true);
-      say('当前宠物已切换。');
+      say(t('manager.pet.selected'));
     } catch (error) {
-      say(error.message || '切换宠物失败。', true);
+      say(error.message || t('manager.pet.select.error'), true);
     }
   });
 
   $('remove-pet').addEventListener('click', async () => {
     const pet = state.detail;
-    if (!pet || !window.confirm(`从本机移除「${pet.name}」？`)) return;
+    if (!pet || !window.confirm(t('manager.remove.confirm', { name: pet.name }))) return;
     try {
       await invoke('pet.library.remove', { id: pet.id });
       activeSprites.delete(pet.id);
       if (state.detail === pet) closeDetails();
       await refreshLibrary();
-      say('已从本机移除。');
+      say(t('manager.removed'));
     } catch (error) {
-      say(error.message || '移除失败。', true);
+      say(error.message || t('manager.remove.error'), true);
     }
   });
 
@@ -650,7 +649,7 @@
   const summaryModel = $('summary-model');
   const summaryThinking = $('summary-thinking');
   const summaryFeedback = $('summary-feedback');
-  const thinkingLabels = { off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
+  const thinkingLabels = Object.fromEntries(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map(level => [level, t(`thinking.${level}`)]));
   let summarySettings;
 
   function renderSummarySettings(busy = false) {
@@ -658,10 +657,10 @@
     const fallback = models.find(model => model.isDefault) || models[0];
     const model = models.find(item => item.key === modelKey) || fallback;
     summaryEnabled.checked = enabled;
-    summaryModel.replaceChildren(new Option(fallback ? `自动（${fallback.label}）` : '无可用模型', ''),
+    summaryModel.replaceChildren(new Option(fallback ? `${t('thinking.auto')} (${fallback.label})` : t('thinking.noModel'), ''),
       ...models.map(item => new Option(item.label, item.key)));
     summaryModel.value = modelKey;
-    summaryThinking.replaceChildren(new Option('自动（不指定）', ''),
+    summaryThinking.replaceChildren(new Option(t('thinking.none'), ''),
       ...(model?.thinkingLevels || []).map(level => new Option(thinkingLabels[level], level)));
     summaryThinking.value = thinkingLevel;
     summaryEnabled.disabled = busy;
@@ -678,9 +677,9 @@
     try {
       summarySettings = await invoke('pet.summary.settings');
       renderSummarySettings();
-      showSummaryFeedback(summarySettings.modelsAvailable ? '' : '无法读取模型，请检查插件权限。');
+      showSummaryFeedback(summarySettings.modelsAvailable ? '' : t('manager.model.permission'));
     } catch {
-      showSummaryFeedback('无法读取摘要设置。');
+      showSummaryFeedback(t('manager.summary.error'));
     }
   }
 
@@ -689,9 +688,9 @@
     try {
       await invoke(channel, payload);
       Object.assign(summarySettings, changes);
-      showSummaryFeedback(summarySettings.modelsAvailable ? '' : '无法读取模型，请检查插件权限。');
+      showSummaryFeedback(summarySettings.modelsAvailable ? '' : t('manager.model.permission'));
     } catch {
-      showSummaryFeedback('未保存摘要设置，请重新打开侧栏后再试。');
+      showSummaryFeedback(t('manager.summary.save.error'));
     } finally {
       renderSummarySettings();
     }
@@ -709,6 +708,11 @@
   }
 
   loadSummarySettings();
+  window.addEventListener('pet-locale-changed', () => {
+    for (const key of Object.keys(thinkingLabels)) thinkingLabels[key] = t(`thinking.${key}`);
+    if (summarySettings) renderSummarySettings();
+    renderList();
+  });
   syncScaleUI();
   refreshLibrary({ silent: true });
   loadCatalog();

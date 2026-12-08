@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>像素宠物</title>
+    <title>Pixel Pet</title>
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="widget.css" />
   </head>
@@ -12,19 +12,28 @@
       id="pet-window"
       class="pet-window"
       data-state="idle"
-      aria-label="像素宠物挂件"
+      aria-label="Pixel pet widget"
+      data-i18n-aria="widget.aria"
     >
-      <section id="activity" class="activity" aria-label="任务和消息" hidden>
+      <section
+        id="activity"
+        class="activity"
+        aria-label="Tasks and messages"
+        data-i18n-aria="widget.activity.aria"
+        hidden
+      >
         <header class="activity-header">
           <span class="activity-mark" aria-hidden="true">✿</span>
-          <strong>任务小窗</strong>
+          <strong data-i18n="widget.title">Tasks</strong>
           <span id="activity-count" class="activity-count"></span>
           <button
             id="display-settings-toggle"
             class="icon-button"
             type="button"
-            aria-label="调整小窗与字体"
-            title="调整小窗与字体"
+            aria-label="Adjust panel and typography"
+            data-i18n-aria="widget.settings.toggle"
+            title="Adjust panel and typography"
+            data-i18n-title="widget.settings.toggle"
             aria-expanded="false"
             aria-controls="display-settings"
           >
@@ -34,8 +43,10 @@
             id="close-activity"
             class="icon-button"
             type="button"
-            aria-label="关闭任务面板"
-            title="关闭任务面板"
+            aria-label="Close task panel"
+            data-i18n-aria="widget.close"
+            title="Close task panel"
+            data-i18n-title="widget.close"
           >
             ×
           </button>
@@ -47,10 +58,12 @@
           novalidate
           hidden
         >
-          <p class="settings-heading">调成你喜欢的样子</p>
+          <p class="settings-heading" data-i18n="widget.settings.heading">
+            Make it yours
+          </p>
           <div class="size-fields">
             <label
-              >面板宽度 · px<input
+              ><span data-i18n="widget.width">Panel width · px</span><input
                 id="panel-width"
                 type="number"
                 min="280"
@@ -59,7 +72,7 @@
                 required
             /></label>
             <label
-              >面板高度 · px<input
+              ><span data-i18n="widget.height">Panel height · px</span><input
                 id="panel-height"
                 type="number"
                 min="240"
@@ -69,32 +82,44 @@
             /></label>
           </div>
           <label class="font-label" for="panel-font-size"
-            >文字大小 <output id="font-size-value">15 px</output></label
+            ><span data-i18n="widget.fontSize">Text size</span> <output id="font-size-value">15 px</output></label
           >
           <input id="panel-font-size" type="range" min="13" max="24" step="1" />
-          <label for="panel-font-family">字体</label>
+          <label for="panel-font-family" data-i18n="widget.font.family"
+            >Font</label
+          >
           <select id="panel-font-family">
-            <option value="rounded">柔和圆体</option>
-            <option value="sans">清晰黑体</option>
-            <option value="system">系统字体</option>
+            <option value="rounded" data-i18n="widget.font.rounded">
+              Rounded
+            </option>
+            <option value="sans" data-i18n="widget.font.sans">
+              Sans serif
+            </option>
+            <option value="system" data-i18n="widget.font.system">
+              System font
+            </option>
           </select>
-          <p class="settings-help">
-            字号也用于头顶气泡。窗口随内容自动伸缩，关闭后只留宠物；尺寸较大时会适配屏幕。
+          <p class="settings-help" data-i18n="widget.settings.help">
+            Text size also applies to pet messages. The window fits its content,
+            collapses to the pet when closed, and adapts larger panels to your
+            screen.
           </p>
           <div class="settings-actions">
             <button
               id="reset-display-settings"
               type="button"
               class="quiet-button"
+              data-i18n="widget.reset"
             >
-              恢复默认
+              Restore defaults
             </button>
             <button
               id="save-display-settings"
               type="submit"
               class="primary-button"
+              data-i18n="widget.save"
             >
-              保存设置
+              Save settings
             </button>
           </div>
         </form>
@@ -102,10 +127,16 @@
           id="task-list"
           class="task-list"
           data-pi-plugin-no-drag
-          aria-label="会话任务"
+          aria-label="Session tasks"
+          data-i18n-aria="widget.tasks.aria"
         ></div>
-        <p id="task-hint" class="task-hint" data-pi-plugin-no-drag>
-          点选一个会话，继续聊聊
+        <p
+          id="task-hint"
+          class="task-hint"
+          data-pi-plugin-no-drag
+          data-i18n="widget.task.hint"
+        >
+          Choose a session to continue chatting
         </p>
         <form id="quick-chat" data-pi-plugin-no-drag hidden>
           <label id="chat-target" for="chat-text"></label>
@@ -114,13 +145,43 @@
               id="chat-text"
               maxlength="2000"
               autocomplete="off"
-              placeholder="继续这段对话…"
+              placeholder="Continue this conversation…"
+              data-i18n-placeholder="widget.chat.placeholder"
             />
-            <button id="chat-send" type="submit" class="primary-button">
-              发送 ↗
+            <button
+              id="chat-send"
+              type="submit"
+              class="primary-button"
+              data-i18n="widget.send"
+            >
+              Send ↗
             </button>
           </div>
         </form>
+        <button
+          id="panel-resize"
+          class="panel-resize"
+          type="button"
+          aria-label="Resize task window"
+          data-i18n-aria="widget.resize"
+          title="Resize task window"
+          data-i18n-title="widget.resize"
+          data-pi-plugin-no-drag
+        >
+          ⌟
+        </button>
+        <div
+          class="resize-edge resize-right"
+          data-resize="width"
+          aria-hidden="true"
+          data-pi-plugin-no-drag
+        ></div>
+        <div
+          class="resize-edge resize-bottom"
+          data-resize="height"
+          aria-hidden="true"
+          data-pi-plugin-no-drag
+        ></div>
       </section>
       <div class="companion">
         <section
@@ -128,25 +189,53 @@
           class="bubble"
           data-state="idle"
           data-pi-plugin-no-drag
-          aria-label="宠物消息"
+          aria-label="Pet messages"
+          data-i18n-aria="widget.bubble.aria"
           hidden
         >
           <div class="bubble-heading">
-            <span id="bubble-state" class="bubble-state">陪着你</span>
-            <span id="bubble-count" class="bubble-count"></span>
+            <span
+              id="bubble-state"
+              class="bubble-state"
+              data-i18n="widget.bubble.idle"
+              >Here with you</span
+            >
+            <button
+              id="bubble-count"
+              class="bubble-count"
+              type="button"
+            ></button>
+            <button
+              id="bubble-close"
+              class="icon-button"
+              type="button"
+              aria-label="Close message"
+              data-i18n-aria="widget.bubble.close"
+            >
+              ×
+            </button>
           </div>
           <div
             id="bubble-content"
             class="bubble-content"
             tabindex="0"
-            aria-label="消息内容"
+            aria-label="Message content"
+            data-i18n-aria="widget.bubble.content"
             aria-live="polite"
             aria-atomic="true"
           >
             <strong id="bubble-title"></strong>
             <p id="bubble-text"></p>
           </div>
-          <footer class="bubble-footer">
+          <footer id="bubble-footer" class="bubble-footer">
+            <button
+              id="bubble-task"
+              class="quiet-button"
+              type="button"
+              data-i18n="widget.viewTask"
+            >
+              View task
+            </button>
             <button
               id="bubble-expand"
               class="quiet-button"
@@ -155,14 +244,15 @@
               aria-controls="bubble-content"
               hidden
             >
-              展开
+              Expand
             </button>
             <span id="bubble-pager" class="bubble-pager" hidden>
               <button
                 id="bubble-prev"
                 class="icon-button"
                 type="button"
-                aria-label="上一条消息"
+                aria-label="Previous message"
+                data-i18n-aria="widget.bubble.previous"
               >
                 ‹
               </button>
@@ -171,18 +261,20 @@
                 id="bubble-next"
                 class="icon-button"
                 type="button"
-                aria-label="下一条消息"
+                aria-label="Next message"
+                data-i18n-aria="widget.bubble.next"
               >
                 ›
               </button>
             </span>
             <button
               id="bubble-dismiss"
+              data-i18n="widget.bubble.dismiss"
               class="quiet-button"
               type="button"
               hidden
             >
-              知道了
+              Got it
             </button>
           </footer>
         </section>
@@ -191,8 +283,10 @@
             id="dismiss-widget"
             class="dismiss-button icon-button"
             type="button"
-            aria-label="收起悬浮宠物"
-            title="收起悬浮宠物"
+            aria-label="Hide floating pet"
+            data-i18n-aria="widget.hide"
+            title="Hide floating pet"
+            data-i18n-title="widget.hide"
           >
             ×
           </button>
@@ -201,10 +295,12 @@
             class="pet-target"
             type="button"
             data-pi-plugin-no-drag
-            aria-label="像素宠物，右键或按 Enter 打开任务小窗"
+            aria-label="Pixel pet. Right-click or press Enter to open tasks"
+            data-i18n-aria="widget.pet.aria"
             aria-expanded="false"
             aria-controls="activity"
-            title="左键拖动宠物 · 右键打开任务"
+            title="Left-drag to move · Right-click for tasks"
+            data-i18n-title="widget.pet.title"
           >
             <span id="sprite" class="sprite" aria-hidden="true" hidden></span>
             <span id="fallback" class="fallback" aria-hidden="true"
@@ -214,6 +310,7 @@
         </div>
       </div>
     </main>
+    <script src="i18n.js"></script>
     <script src="widget.js"></script>
   </body>
 </html>

@@ -2,30 +2,42 @@
   "schemaVersion": 1,
   "id": "local.pet-companion",
   "name": "Pixel Pet Companion",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "Browse community pixel pets and keep one in a floating companion window.",
   "author": "Local",
-  "engines": { "piDesktop": ">=0.24.0" },
+  "engines": {
+    "piDesktop": ">=0.24.0"
+  },
   "i18n": {
     "en": {
       "name": "Pixel Pet Companion",
       "description": "Browse community pixel pets and keep one in a floating companion window.",
-      "safetyNotes": "Uses Desktop control to read task status and send only messages you submit to the selected existing session. Completion summaries are on by default and send a bounded excerpt to the selected model. You can turn them off in the sidebar. Community downloads remain local-only."
+      "safetyNotes": "Desktop control reads task status and current-turn public messages, opens only the conversation you choose, and sends only messages you submit. Optional progress and completion summaries send bounded public excerpts to the selected model. Pet downloads stay local-only."
     },
     "zh-CN": {
       "name": "像素宠物",
       "description": "浏览社区像素宠物，并在独立悬浮窗中陪伴。",
-      "safetyNotes": "桌面控制用于读取任务状态，并仅把你明确提交的消息发给选中的已有会话。完成摘要默认开启，会将本轮部分文本发给所选模型，可在侧栏关闭。社区宠物仍仅供本机使用。"
+      "safetyNotes": "桌面控制用于读取任务状态与本轮公开消息、打开你选择的原会话，并仅发送你明确提交的消息。进度说明和完成摘要会将部分公开文本发给所选模型，可在侧栏任务摘要设置关闭。社区宠物仍仅供本机使用。"
     }
   },
-  "safetyNotes": "Task status and explicit same-session Quick Chat use Desktop control. Completion summaries are on by default, send a bounded turn excerpt to the selected model, and can be turned off in the sidebar. Pet downloads are validated and local-only.",
-  "categories": ["creative", "productivity"],
-  "changelog": "2.2.2: Fix cumulative window growth and release jumps during continuous pet dragging on fractional display scales. Coalesce pointer movement to one update per animation frame and retain the compact window and right-click task panel.",
+  "safetyNotes": "Desktop control reads task status and current-turn public messages, opens only the conversation you choose, and sends only messages you submit. Optional progress and completion summaries send bounded public excerpts to the selected model. Pet downloads stay local-only.",
+  "categories": [
+    "creative",
+    "productivity"
+  ],
+  "changelog": "2.3.0: Compact activity bubbles with timed dismissal and per-turn mute; grouped expandable task panel with saved resizing and typography; bounded current-turn progress summaries, shared model rate limit, and stable screen-edge placement.",
   "main": "main.js",
-  "net": { "domains": ["codex-pets.net"] },
+  "net": {
+    "domains": [
+      "codex-pets.net"
+    ]
+  },
   "ui": {
     "panel": "renderer/widget.html",
-    "title": { "en": "Pixel Pet", "zh-CN": "像素宠物" },
+    "title": {
+      "en": "Pixel Pet",
+      "zh-CN": "像素宠物"
+    },
     "shape": "widget",
     "width": 144,
     "height": 144,
@@ -37,13 +49,23 @@
       {
         "id": "pet-companion.open",
         "title": "Pixel Pet: Open Widget",
-        "keywords": ["pet", "pixel", "companion", "宠物", "像素", "挂件"]
+        "keywords": [
+          "pet",
+          "pixel",
+          "companion",
+          "宠物",
+          "像素",
+          "挂件"
+        ]
       }
     ],
     "views": [
       {
         "id": "pet-companion",
-        "title": { "en": "Pixel Pets", "zh-CN": "像素宠物" },
+        "title": {
+          "en": "Pixel Pets",
+          "zh-CN": "像素宠物"
+        },
         "icon": "sparkles",
         "entry": "renderer/manager.html",
         "placement": "sidebar",
@@ -61,5 +83,8 @@
     "agent.complete",
     "models.list"
   ],
-  "activationEvents": ["onStartup", "onCommand:pet-companion.open"]
+  "activationEvents": [
+    "onStartup",
+    "onCommand:pet-companion.open"
+  ]
 }
