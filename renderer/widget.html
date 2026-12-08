@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>像素宠物</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="widget.css" />
+  </head>
+  <body>
+    <main
+      id="pet-window"
+      class="pet-window"
+      data-state="idle"
+      aria-label="像素宠物挂件"
+    >
+      <section id="activity" class="activity" aria-label="任务和消息" hidden>
+        <header class="activity-header">
+          <span class="activity-mark" aria-hidden="true">✿</span>
+          <strong>任务小窗</strong>
+          <span id="activity-count" class="activity-count"></span>
+          <button
+            id="display-settings-toggle"
+            class="icon-button"
+            type="button"
+            aria-label="调整小窗与字体"
+            title="调整小窗与字体"
+            aria-expanded="false"
+            aria-controls="display-settings"
+          >
+            Aa
+          </button>
+          <button
+            id="close-activity"
+            class="icon-button"
+            type="button"
+            aria-label="关闭任务面板"
+            title="关闭任务面板"
+          >
+            ×
+          </button>
+        </header>
+        <form
+          id="display-settings"
+          class="display-settings"
+          data-pi-plugin-no-drag
+          novalidate
+          hidden
+        >
+          <p class="settings-heading">调成你喜欢的样子</p>
+          <div class="size-fields">
+            <label
+              >面板宽度 · px<input
+                id="panel-width"
+                type="number"
+                min="280"
+                max="1200"
+                step="1"
+                required
+            /></label>
+            <label
+              >面板高度 · px<input
+                id="panel-height"
+                type="number"
+                min="240"
+                max="1000"
+                step="1"
+                required
+            /></label>
+          </div>
+          <label class="font-label" for="panel-font-size"
+            >文字大小 <output id="font-size-value">15 px</output></label
+          >
+          <input id="panel-font-size" type="range" min="13" max="24" step="1" />
+          <label for="panel-font-family">字体</label>
+          <select id="panel-font-family">
+            <option value="rounded">柔和圆体</option>
+            <option value="sans">清晰黑体</option>
+            <option value="system">系统字体</option>
+          </select>
+          <p class="settings-help">
+            字号也用于头顶气泡。窗口随内容自动伸缩，关闭后只留宠物；尺寸较大时会适配屏幕。
+          </p>
+          <div class="settings-actions">
+            <button
+              id="reset-display-settings"
+              type="button"
+              class="quiet-button"
+            >
+              恢复默认
+            </button>
+            <button
+              id="save-display-settings"
+              type="submit"
+              class="primary-button"
+            >
+              保存设置
+            </button>
+          </div>
+        </form>
+        <div
+          id="task-list"
+          class="task-list"
+          data-pi-plugin-no-drag
+          aria-label="会话任务"
+        ></div>
+        <p id="task-hint" class="task-hint" data-pi-plugin-no-drag>
+          点选一个会话，继续聊聊
+        </p>
+        <form id="quick-chat" data-pi-plugin-no-drag hidden>
+          <label id="chat-target" for="chat-text"></label>
+          <div class="message-row">
+            <input
+              id="chat-text"
+              maxlength="2000"
+              autocomplete="off"
+              placeholder="继续这段对话…"
+            />
+            <button id="chat-send" type="submit" class="primary-button">
+              发送 ↗
+            </button>
+          </div>
+        </form>
+      </section>
+      <div class="companion">
+        <section
+          id="bubble"
+          class="bubble"
+          data-state="idle"
+          data-pi-plugin-no-drag
+          aria-label="宠物消息"
+          hidden
+        >
+          <div class="bubble-heading">
+            <span id="bubble-state" class="bubble-state">陪着你</span>
+            <span id="bubble-count" class="bubble-count"></span>
+          </div>
+          <div
+            id="bubble-content"
+            class="bubble-content"
+            tabindex="0"
+            aria-label="消息内容"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <strong id="bubble-title"></strong>
+            <p id="bubble-text"></p>
+          </div>
+          <footer class="bubble-footer">
+            <button
+              id="bubble-expand"
+              class="quiet-button"
+              type="button"
+              aria-expanded="false"
+              aria-controls="bubble-content"
+              hidden
+            >
+              展开
+            </button>
+            <span id="bubble-pager" class="bubble-pager" hidden>
+              <button
+                id="bubble-prev"
+                class="icon-button"
+                type="button"
+                aria-label="上一条消息"
+              >
+                ‹
+              </button>
+              <span id="bubble-position"></span>
+              <button
+                id="bubble-next"
+                class="icon-button"
+                type="button"
+                aria-label="下一条消息"
+              >
+                ›
+              </button>
+            </span>
+            <button
+              id="bubble-dismiss"
+              class="quiet-button"
+              type="button"
+              hidden
+            >
+              知道了
+            </button>
+          </footer>
+        </section>
+        <div class="pet-stage">
+          <button
+            id="dismiss-widget"
+            class="dismiss-button icon-button"
+            type="button"
+            aria-label="收起悬浮宠物"
+            title="收起悬浮宠物"
+          >
+            ×
+          </button>
+          <button
+            id="pet-target"
+            class="pet-target"
+            type="button"
+            data-pi-plugin-no-drag
+            aria-label="像素宠物，右键或按 Enter 打开任务小窗"
+            aria-expanded="false"
+            aria-controls="activity"
+            title="左键拖动宠物 · 右键打开任务"
+          >
+            <span id="sprite" class="sprite" aria-hidden="true" hidden></span>
+            <span id="fallback" class="fallback" aria-hidden="true"
+              ><i></i><b></b><em></em
+            ></span>
+          </button>
+        </div>
+      </div>
+    </main>
+    <script src="widget.js"></script>
+  </body>
+</html>

@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>像素宠物</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="manager.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg
+            class="brand-icon"
+            viewBox="0 0 32 32"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M6 8h6v4h8V8h6v16h-4v4H10v-4H6z" fill="currentColor" />
+            <path d="M11 16h3v3h-3zm7 0h3v3h-3z" fill="var(--surface)" />
+            <path d="M14 22h4v2h-4z" fill="var(--pink)" />
+          </svg>
+          <h1>像素宠物</h1>
+        </div>
+        <span class="topbar-note">小小一只，陪你日常</span>
+      </header>
+      <section class="companion-card" aria-label="当前宠物与悬浮窗控制">
+        <div class="active-stage" aria-hidden="true">
+          <div class="pet-ground"></div>
+          <div id="active-sprite" class="active-sprite" hidden></div>
+          <div id="active-fallback" class="active-fallback">
+            <i></i><b></b><em></em>
+          </div>
+        </div>
+        <div class="companion-body">
+          <div class="active-companion">
+            <div class="active-meta">
+              <strong id="active-pet-name" class="active-pet-name"
+                >等一位小伙伴</strong
+              >
+              <span id="active-status-pill" class="active-status"
+                >还没有选择宠物</span
+              >
+            </div>
+            <button
+              id="open-widget"
+              type="button"
+              class="widget-shortcut"
+              title="唤起悬浮宠物"
+            >
+              唤起宠物
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 17 17 7M7 7h10v10" />
+              </svg>
+            </button>
+          </div>
+          <p id="active-pet-sub" class="active-pet-sub">
+            去图鉴里，遇见你的小伙伴。
+          </p>
+          <section id="scale-section" class="scale-section">
+            <label class="scale-heading" for="pet-scale"
+              ><span>宠物大小</span
+              ><output id="pet-scale-value" for="pet-scale"
+                >1.00×</output
+              ></label
+            >
+            <input
+              id="pet-scale"
+              type="range"
+              min="0.75"
+              max="1.25"
+              step="0.01"
+              value="1"
+            />
+            <div class="scale-ticks" aria-hidden="true">
+              <span>小巧 0.75×</span><span>放大 1.25×</span>
+            </div>
+          </section>
+          <details class="summary-settings">
+            <summary>
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 4h8l4 4v12H4V4h4zm8 0v5h4M8 13h8m-8 4h5" /></svg
+              ><span>完成摘要设置</span
+              ><svg
+                class="ui-icon summary-chevron"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="m9 5 7 7-7 7" />
+              </svg>
+            </summary>
+            <div class="summary-fields">
+              <label class="summary-switch"
+                ><span>生成完成摘要</span
+                ><input
+                  id="summary-enabled"
+                  type="checkbox"
+                  role="switch"
+                  checked
+                  disabled
+              /></label>
+              <label
+                >摘要模型
+                <select id="summary-model" disabled></select
+              ></label>
+              <label
+                >思考强度
+                <select id="summary-thinking" disabled></select
+              ></label>
+              <p>开启后会将本轮部分文本发给所选模型，可能消耗额度。</p>
+              <p id="summary-feedback" role="status" hidden></p>
+            </div>
+          </details>
+        </div>
+      </section>
+      <section class="library-controls" aria-label="宠物图鉴">
+        <nav class="tabs" aria-label="视图切换">
+          <button
+            type="button"
+            class="tab active"
+            data-tab="market"
+            aria-pressed="true"
+          >
+            社区图鉴 <span id="market-count">…</span>
+          </button>
+          <button
+            type="button"
+            class="tab"
+            data-tab="library"
+            aria-pressed="false"
+          >
+            我的宠物 <span id="library-count">0</span>
+          </button>
+        </nav>
+        <div class="toolbar">
+          <label class="searchbox">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" />
+              <path d="m16 16 4 4" />
+            </svg>
+            <input
+              id="search"
+              type="search"
+              aria-label="搜索名称、作者或 ID"
+              placeholder="找一只心动的小伙伴…"
+              autocomplete="off"
+            />
+            <kbd aria-hidden="true">/</kbd>
+          </label>
+          <button
+            id="refresh"
+            type="button"
+            class="refresh refresh-icon"
+            title="刷新列表"
+            aria-label="刷新列表"
+          >
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 9a7 7 0 1 0 0 6M19 4v5h-5" />
+            </svg>
+          </button>
+        </div>
+      </section>
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      <div class="section-label">
+        <h2 id="list-title">遇见新伙伴</h2>
+        <span id="result-count" class="result-count"></span>
+      </div>
+      <section
+        id="pet-list"
+        class="pet-grid"
+        aria-label="宠物列表"
+        aria-live="polite"
+      ></section>
+      <nav
+        id="catalog-pages"
+        class="catalog-pages"
+        aria-label="图鉴分页"
+        hidden
+      >
+        <button id="page-prev" type="button" class="refresh">上一页</button
+        ><span id="page-label" class="page-label"></span
+        ><button id="page-next" type="button" class="refresh">下一页</button>
+      </nav>
+      <footer class="footer">
+        <span>小伙伴保存在本机</span><span>图鉴来自 codex-pets.net</span>
+      </footer>
+    </main>
+    <div id="detail-backdrop" class="detail-backdrop" hidden></div>
+    <aside
+      id="detail-panel"
+      class="detail-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="detail-name"
+      hidden
+    >
+      <div class="detail-topbar">
+        <span id="detail-category" class="detail-category">社区图鉴</span
+        ><button
+          id="detail-close"
+          type="button"
+          class="detail-close"
+          aria-label="关闭详情"
+        >
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M6 18 18 6" />
+          </svg>
+        </button>
+      </div>
+      <div id="detail-content" class="detail-content">
+        <div class="preview-stage">
+          <div id="preview-sprite" class="preview-sprite"></div>
+          <span id="preview-state" class="preview-state">待机预览</span>
+        </div>
+        <div class="detail-heading">
+          <h2 id="detail-name"></h2>
+          <span id="detail-version" class="version-label"></span>
+        </div>
+        <p id="detail-description" class="detail-description"></p>
+        <dl class="metadata">
+          <div>
+            <dt>作者</dt>
+            <dd id="detail-author">—</dd>
+          </div>
+          <div>
+            <dt>许可</dt>
+            <dd id="detail-license">正在读取…</dd>
+          </div>
+          <div>
+            <dt>来源</dt>
+            <dd>
+              <a id="detail-source" target="_blank" rel="noreferrer"
+                >打开来源 ↗</a
+              >
+            </dd>
+          </div>
+        </dl>
+        <p id="license-warning" class="license-warning" hidden></p>
+        <p id="active-indicator" class="active-indicator" hidden>
+          ✓ 正在陪伴你
+        </p>
+        <button
+          id="import-button"
+          type="button"
+          class="primary-button"
+          disabled
+        >
+          点选宠物以预览
+        </button>
+        <button id="select-button" type="button" class="primary-button" hidden>
+          设为当前宠物
+        </button>
+        <button id="remove-pet" type="button" class="remove-button" hidden>
+          从本机移除
+        </button>
+        <p class="detail-footnote">素材仅保存在本机，不执行宠物包内的代码。</p>
+      </div>
+    </aside>
+    <script src="manager.js"></script>
+  </body>
+</html>

@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "local.pet-companion",
+  "name": "Pixel Pet Companion",
+  "version": "2.2.2",
+  "description": "Browse community pixel pets and keep one in a floating companion window.",
+  "author": "Local",
+  "engines": { "piDesktop": ">=0.24.0" },
+  "i18n": {
+    "en": {
+      "name": "Pixel Pet Companion",
+      "description": "Browse community pixel pets and keep one in a floating companion window.",
+      "safetyNotes": "Uses Desktop control to read task status and send only messages you submit to the selected existing session. Completion summaries are on by default and send a bounded excerpt to the selected model. You can turn them off in the sidebar. Community downloads remain local-only."
+    },
+    "zh-CN": {
+      "name": "像素宠物",
+      "description": "浏览社区像素宠物，并在独立悬浮窗中陪伴。",
+      "safetyNotes": "桌面控制用于读取任务状态，并仅把你明确提交的消息发给选中的已有会话。完成摘要默认开启，会将本轮部分文本发给所选模型，可在侧栏关闭。社区宠物仍仅供本机使用。"
+    }
+  },
+  "safetyNotes": "Task status and explicit same-session Quick Chat use Desktop control. Completion summaries are on by default, send a bounded turn excerpt to the selected model, and can be turned off in the sidebar. Pet downloads are validated and local-only.",
+  "categories": ["creative", "productivity"],
+  "changelog": "2.2.2: Fix cumulative window growth and release jumps during continuous pet dragging on fractional display scales. Coalesce pointer movement to one update per animation frame and retain the compact window and right-click task panel.",
+  "main": "main.js",
+  "net": { "domains": ["codex-pets.net"] },
+  "ui": {
+    "panel": "renderer/widget.html",
+    "title": { "en": "Pixel Pet", "zh-CN": "像素宠物" },
+    "shape": "widget",
+    "width": 144,
+    "height": 144,
+    "resizable": true,
+    "alwaysOnTop": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "pet-companion.open",
+        "title": "Pixel Pet: Open Widget",
+        "keywords": ["pet", "pixel", "companion", "宠物", "像素", "挂件"]
+      }
+    ],
+    "views": [
+      {
+        "id": "pet-companion",
+        "title": { "en": "Pixel Pets", "zh-CN": "像素宠物" },
+        "icon": "sparkles",
+        "entry": "renderer/manager.html",
+        "placement": "sidebar",
+        "scope": "global",
+        "order": 45
+      }
+    ]
+  },
+  "permissions": [
+    "ui.view",
+    "ui.panel",
+    "net.fetch",
+    "desktop.control",
+    "session.read.all",
+    "agent.complete",
+    "models.list"
+  ],
+  "activationEvents": ["onStartup", "onCommand:pet-companion.open"]
+}
