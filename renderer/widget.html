@@ -18,13 +18,35 @@
       <section
         id="activity"
         class="activity"
+        data-view="list"
         aria-label="Tasks and messages"
         data-i18n-aria="widget.activity.aria"
         hidden
       >
         <header class="activity-header">
-          <span class="activity-mark" aria-hidden="true">✿</span>
-          <strong data-i18n="widget.title">Tasks</strong>
+          <button
+            id="nav-back"
+            class="back-button"
+            type="button"
+            aria-label="Back to task list"
+            data-i18n-aria="widget.nav.backAria"
+            hidden
+          >
+            <span aria-hidden="true">‹</span>
+            <span data-i18n="widget.nav.back">List</span>
+          </button>
+          <span id="activity-mark" class="activity-mark" aria-hidden="true"
+            >🐾</span
+          >
+          <span
+            id="detail-header-dot"
+            class="header-status-dot"
+            aria-hidden="true"
+            hidden
+          ></span>
+          <strong id="header-title" data-i18n="widget.title"
+            >Pet Notebook</strong
+          >
           <span id="activity-count" class="activity-count"></span>
           <button
             id="display-settings-toggle"
@@ -51,6 +73,24 @@
             ×
           </button>
         </header>
+
+        <p
+          id="panel-notice"
+          class="panel-notice"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+
+        <nav
+          id="task-nav"
+          class="task-nav"
+          data-pi-plugin-no-drag
+          aria-label="Switch conversation"
+          data-i18n-aria="widget.nav.aria"
+          hidden
+        ></nav>
+
         <form
           id="display-settings"
           class="display-settings"
@@ -59,11 +99,12 @@
           hidden
         >
           <p class="settings-heading" data-i18n="widget.settings.heading">
-            Make it yours
+            Make it cute &amp; comfy
           </p>
           <div class="size-fields">
             <label
-              ><span data-i18n="widget.width">Panel width · px</span><input
+              ><span data-i18n="widget.width">Panel width · px</span
+              ><input
                 id="panel-width"
                 type="number"
                 min="280"
@@ -72,7 +113,8 @@
                 required
             /></label>
             <label
-              ><span data-i18n="widget.height">Panel height · px</span><input
+              ><span data-i18n="widget.height">Panel height · px</span
+              ><input
                 id="panel-height"
                 type="number"
                 min="240"
@@ -81,16 +123,28 @@
                 required
             /></label>
           </div>
-          <label class="font-label" for="panel-font-size"
-            ><span data-i18n="widget.fontSize">Text size</span> <output id="font-size-value">15 px</output></label
+          <label class="font-label" for="panel-max-tasks"
+            ><span data-i18n="widget.maxTasks">Conversations shown</span>
+            <output id="max-tasks-value">5</output></label
           >
-          <input id="panel-font-size" type="range" min="13" max="24" step="1" />
+          <input id="panel-max-tasks" type="range" min="1" max="20" step="1" />
+          <label class="font-label" for="panel-font-size"
+            ><span data-i18n="widget.fontSize">Text size</span>
+            <output id="font-size-value">15 px</output></label
+          >
+          <input id="panel-font-size" type="range" min="10" max="24" step="1" />
           <label for="panel-font-family" data-i18n="widget.font.family"
             >Font</label
           >
           <select id="panel-font-family">
-            <option value="rounded" data-i18n="widget.font.rounded">
-              Rounded
+            <option value="pixel" data-i18n="widget.font.pixel">
+              Pixel cute
+            </option>
+            <option value="cute" data-i18n="widget.font.cute">
+              KuaiLe cute
+            </option>
+            <option value="hand" data-i18n="widget.font.hand">
+              Marker hand
             </option>
             <option value="sans" data-i18n="widget.font.sans">
               Sans serif
@@ -99,10 +153,53 @@
               System font
             </option>
           </select>
+          <p
+            id="font-preview"
+            class="font-preview"
+            data-i18n="widget.font.preview"
+          >
+            🐾 Tiny pet, cozy chats · 123
+          </p>
+          <section class="settings-section bubble-settings-section">
+            <label for="panel-bubble-scope" data-i18n="widget.bubble.scope"
+              >Bubble live updates</label
+            >
+            <select id="panel-bubble-scope">
+              <option value="quiet" data-i18n="widget.bubble.scope.quiet">
+                Quiet · results &amp; alerts only
+              </option>
+              <option value="summary" data-i18n="widget.bubble.scope.summary">
+                Gentle · pet progress notes (Recommended)
+              </option>
+              <option
+                value="milestones"
+                data-i18n="widget.bubble.scope.milestones"
+              >
+                Balanced · key progress
+              </option>
+              <option value="all" data-i18n="widget.bubble.scope.all">
+                Full live · every step &amp; tool
+              </option>
+            </select>
+            <label class="font-label" for="panel-bubble-size"
+              ><span data-i18n="widget.bubble.size">Bubble size</span>
+              <output id="bubble-size-value">Medium</output></label
+            >
+            <input
+              id="panel-bubble-size"
+              type="range"
+              min="1"
+              max="5"
+              step="1"
+            />
+            <div class="bubble-size-ticks" aria-hidden="true">
+              <span data-i18n="widget.bubble.size.small">Smaller</span>
+              <span data-i18n="widget.bubble.size.large">Larger</span>
+            </div>
+          </section>
           <p class="settings-help" data-i18n="widget.settings.help">
-            Text size also applies to pet messages. The window fits its content,
-            collapses to the pet when closed, and adapts larger panels to your
-            screen.
+            Text size also applies to pet bubbles. Shows only your latest
+            conversations up to the chosen count.
           </p>
           <div class="settings-actions">
             <button
@@ -122,7 +219,34 @@
               Save settings
             </button>
           </div>
+
+          <section id="hidden-sessions-box" class="settings-section" hidden>
+            <div class="settings-section-head">
+              <span id="hidden-sessions-title"></span>
+              <button
+                id="restore-all-hidden"
+                type="button"
+                class="link-button"
+                data-i18n="widget.hidden.restoreAll"
+              >
+                Restore all
+              </button>
+            </div>
+            <div id="hidden-sessions-list" class="hidden-sessions-list"></div>
+          </section>
+
+          <section class="settings-section settings-danger">
+            <button
+              id="hide-pet-button"
+              type="button"
+              class="danger-soft-button"
+              data-i18n="widget.hidePet"
+            >
+              Hide floating pet
+            </button>
+          </section>
         </form>
+
         <div
           id="task-list"
           class="task-list"
@@ -130,34 +254,46 @@
           aria-label="Session tasks"
           data-i18n-aria="widget.tasks.aria"
         ></div>
-        <p
-          id="task-hint"
-          class="task-hint"
+
+        <section
+          id="task-detail-view"
+          class="task-detail-view"
           data-pi-plugin-no-drag
-          data-i18n="widget.task.hint"
+          hidden
         >
-          Choose a session to continue chatting
-        </p>
-        <form id="quick-chat" data-pi-plugin-no-drag hidden>
-          <label id="chat-target" for="chat-text"></label>
-          <div class="message-row">
-            <input
-              id="chat-text"
-              maxlength="2000"
-              autocomplete="off"
-              placeholder="Continue this conversation…"
-              data-i18n-placeholder="widget.chat.placeholder"
-            />
-            <button
-              id="chat-send"
-              type="submit"
-              class="primary-button"
-              data-i18n="widget.send"
-            >
-              Send ↗
-            </button>
-          </div>
-        </form>
+          <section
+            id="task-ask-slot"
+            class="task-ask-slot"
+            aria-label="Pending question"
+            data-i18n-aria="widget.ask.aria"
+            hidden
+          ></section>
+          <div id="task-context" class="task-context"></div>
+          <footer id="detail-footer" class="detail-footer">
+            <div id="detail-actions" class="detail-actions"></div>
+            <form id="quick-chat" data-pi-plugin-no-drag>
+              <label id="chat-target" for="chat-text" class="sr-only"></label>
+              <div class="message-row">
+                <input
+                  id="chat-text"
+                  maxlength="2000"
+                  autocomplete="off"
+                  placeholder="Continue this conversation…"
+                  data-i18n-placeholder="widget.chat.placeholder"
+                />
+                <button
+                  id="chat-send"
+                  type="submit"
+                  class="primary-button"
+                  data-i18n="widget.send"
+                >
+                  Send ↗
+                </button>
+              </div>
+            </form>
+          </footer>
+        </section>
+
         <button
           id="panel-resize"
           class="panel-resize"
@@ -183,6 +319,7 @@
           data-pi-plugin-no-drag
         ></div>
       </section>
+
       <div class="companion">
         <section
           id="bubble"
@@ -225,7 +362,7 @@
             aria-atomic="true"
           >
             <strong id="bubble-title"></strong>
-            <p id="bubble-text"></p>
+            <div id="bubble-text" class="md-body"></div>
           </div>
           <footer id="bubble-footer" class="bubble-footer">
             <button
@@ -278,18 +415,7 @@
             </button>
           </footer>
         </section>
-        <div class="pet-stage">
-          <button
-            id="dismiss-widget"
-            class="dismiss-button icon-button"
-            type="button"
-            aria-label="Hide floating pet"
-            data-i18n-aria="widget.hide"
-            title="Hide floating pet"
-            data-i18n-title="widget.hide"
-          >
-            ×
-          </button>
+        <div id="pet-stage" class="pet-stage">
           <button
             id="pet-target"
             class="pet-target"
@@ -311,6 +437,7 @@
       </div>
     </main>
     <script src="i18n.js"></script>
+    <script src="markdown.js"></script>
     <script src="widget.js"></script>
   </body>
 </html>

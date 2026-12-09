@@ -327,6 +327,7 @@
     stopCurrentPreview();
     $('detail-panel').classList.remove('open');
     $('detail-panel').hidden = true;
+    $('remove-confirm-box').hidden = true;
     $('detail-backdrop').hidden = true;
     document.querySelector('.app-shell').inert = false;
     document.body.style.overflow = '';
@@ -362,6 +363,7 @@
     $('import-button').disabled = isLibrary || !detail.canImport;
     $('import-button').textContent = t('manager.import');
     $('remove-pet').hidden = !isLibrary;
+    $('remove-confirm-box').hidden = true;
     $('select-button').hidden = !isLibrary || isCurrent;
     $('preview-sprite').closest('.preview-stage').hidden = !detail.spritesheetBase64;
     if (detail.spritesheetBase64) {
@@ -605,9 +607,24 @@
     }
   });
 
-  $('remove-pet').addEventListener('click', async () => {
+  $('remove-pet').addEventListener('click', () => {
     const pet = state.detail;
-    if (!pet || !window.confirm(t('manager.remove.confirm', { name: pet.name }))) return;
+    if (!pet) return;
+    $('remove-confirm-text').textContent = t('manager.remove.confirm', { name: pet.name });
+    $('remove-pet').hidden = true;
+    $('remove-confirm-box').hidden = false;
+    $('remove-cancel').focus();
+  });
+
+  $('remove-cancel').addEventListener('click', () => {
+    $('remove-confirm-box').hidden = true;
+    $('remove-pet').hidden = false;
+    $('remove-pet').focus();
+  });
+
+  $('remove-confirm').addEventListener('click', async () => {
+    const pet = state.detail;
+    if (!pet) return;
     try {
       await invoke('pet.library.remove', { id: pet.id });
       activeSprites.delete(pet.id);
@@ -615,6 +632,8 @@
       await refreshLibrary();
       say(t('manager.removed'));
     } catch (error) {
+      $('remove-confirm-box').hidden = true;
+      $('remove-pet').hidden = false;
       say(error.message || t('manager.remove.error'), true);
     }
   });

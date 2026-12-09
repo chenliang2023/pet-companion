@@ -21,6 +21,14 @@ async function readPetScale() {
   return normalizePetScale(settings?.petScale);
 }
 
+function onTurnStarted(event) {
+  activity?.started?.(event);
+}
+
+function onUserMessagePersisted(event) {
+  activity?.notedActivity?.(event);
+}
+
 function onTurnEnded(event) {
   void activity?.settled(event);
 }
@@ -34,10 +42,14 @@ async function onLoad() {
     keywords: ["pet", "pixel", "companion", "宠物", "像素", "挂件"],
     run: () => pi.ui.openPanel(),
   });
+  pi.events.on("session:turnStarted", onTurnStarted);
+  pi.events.on("session:userMessagePersisted", onUserMessagePersisted);
   pi.events.on("session:turnEnded", onTurnEnded);
 }
 
 async function onUnload() {
+  pi.events.off("session:turnStarted", onTurnStarted);
+  pi.events.off("session:userMessagePersisted", onUserMessagePersisted);
   pi.events.off("session:turnEnded", onTurnEnded);
   activity?.close();
   activity = null;
@@ -124,6 +136,7 @@ async function onPanelInvoke(channel, payload = {}) {
         pet: selectedId ? await store.readPet(selectedId) : null,
         activity: tasks,
         petScale: normalizePetScale(settings?.petScale),
+        summariesEnabled: settings?.petSummaries !== false,
       };
     }
     case "pet.widget.typography": {
@@ -140,6 +153,33 @@ async function onPanelInvoke(channel, payload = {}) {
     }
     case "pet.widget.send":
       return activity.send(payload.sessionId, payload.text);
+    case "pet.widget.answerAsk":
+      return activity.answerAsk(
+        payload.sessionId,
+        payload.requestId,
+        payload.answers,
+      );
+    case "pet.widget.history": {
+      if (typeof payload.sessionId !== "string" || !payload.sessionId)
+        throw new Error("无效的会话");
+      return activity.history(payload.sessionId, payload.rounds);
+    }
+    case "pet.widget.hiddenSessions":
+      return { items: await activity.hiddenSessions() };
+    case "pet.widget.hideSession": {
+      if (typeof payload.sessionId !== "string" || !payload.sessionId)
+        throw new Error("无效的会话");
+      const items = await activity.hideSession(payload.sessionId, payload.title);
+      return { items };
+    }
+    case "pet.widget.unhideSession": {
+      if (typeof payload.sessionId !== "string" || !payload.sessionId)
+        throw new Error("无效的会话");
+      const items = await activity.unhideSession(payload.sessionId);
+      return { items };
+    }
+    case "pet.widget.clearHiddenSessions":
+      return { items: await activity.clearHiddenSessions() };
     case "pet.widget.openSession": {
       if (typeof payload.sessionId !== "string" || !payload.sessionId)
         throw new Error("无效的会话");

@@ -1,32 +1,63 @@
 <svg
   xmlns="http://www.w3.org/2000/svg"
   width="360"
-  height="160"
-  viewBox="0 0 360 160"
+  height="168"
+  viewBox="0 0 360 168"
   fill="none"
   shape-rendering="crispEdges"
 >
-  <path fill="#EFEDF8" d="M0 0h360v160H0z" />
+  <!-- Layered pastel pixel sky -->
+  <path fill="#F3ECFA" d="M0 0h360v52H0z" />
+  <path fill="#F9EFF8" d="M0 52h360v42H0z" />
+  <path fill="#FEF5F8" d="M0 94h360v74H0z" />
+  <!-- Cute pixel sun with soft halo -->
+  <path fill="#FFF3D2" d="M286 14h24v6h6v24h-6v6h-24v-6h-6V20h6z" />
+  <path fill="#FFE09C" d="M290 18h16v4h4v16h-4v4h-16v-4h-4V22h4z" />
+  <!-- Twinkling pixel sparkles & tiny heart -->
+  <path fill="#F3B8CE" d="M150 22h4v4h4v-4h4v4h4v4h-4v4h-4v4h-4v-4h-4v-4h-4v-4h4z" />
+  <path fill="#D8C2F0" d="M116 32h4v4h4v4h-4v4h-4v-4h-4v-4h4z" />
+  <path fill="#F7D89E" d="M226 24h4v4h4v4h-4v4h-4v-4h-4v-4h4z" />
+  <path fill="#D8C2F0" d="M254 58h4v4h-4zm-176 8h4v4h-4z" />
+  <!-- Fluffy pixel clouds -->
   <path
     fill="#FFFFFF"
-    d="M39 32h12v-6h24v6h12v6h6v6H33v-6h6zm221 18h10v-6h20v6h16v6h6v6h-58v-6h6z"
+    d="M32 34h12v-6h24v6h12v6h6v8H26v-8h6zm196 14h10v-6h22v6h14v6h6v6h-58v-6h6z"
   />
-  <path fill="#F5DBBE" d="M290 18h16v6h6v16h-6v6h-16v-6h-6V24h6z" />
+  <path fill="#EFE6F8" d="M26 48h60v3H26zm196 12h58v3h-58z" />
+  <!-- Cozy pixel picket fence -->
   <path
-    fill="#E3EADD"
-    d="M0 106h24v-8h40v8h32v8h50v-8h34v-6h32v8h40v-8h44v-8h32v8h32v60H0z"
-  />
-  <path fill="#D4E7DC" d="M0 126h46v-6h40v6h58v6h48v-6h32v-6h64v6h72v34H0z" />
-  <path
-    fill="#B8D5C0"
-    d="M22 137h4v4h4v-8h4v12H22zm295 8h4v-8h4v4h4v8h-12zm-230 2h4v4h-4zm180-10h4v4h-4zm-102 13h4v4h-4z"
+    fill="#FFF8F2"
+    d="M14 96h6v24h-6zm14 0h6v24h-6zm14 0h6v24h-6zm268 0h6v24h-6zm14 0h6v24h-6zm14 0h6v24h-6z"
   />
   <path
-    fill="#7EA48A"
-    d="M63 120h4v17h-4zm4 9h7v4h-7zm-10-4h6v4h-6zm230-7h4v18h-4zm-6 8h6v4h-6z"
+    fill="#EED9CE"
+    d="M10 104h42v4H10zm0 11h42v4H10zm296-11h42v4h-42zm0 11h42v4h-42z"
   />
-  <path fill="#DDA4B8" d="M60 110h10v4h4v8h-4v4H60v-4h-4v-8h4z" />
-  <path fill="#BAACD6" d="M284 109h10v4h4v8h-4v4h-10v-4h-4v-8h4z" />
-  <path fill="#FFF7DC" d="M63 115h4v5h-4zm224 0h4v5h-4z" />
-  <path fill="#D7C9E7" d="M114 29h4v4h-4zm115 52h4v4h-4zm-105 33h4v4h-4z" />
+  <!-- Rolling pastel mint hills -->
+  <path
+    fill="#E0F1E4"
+    d="M0 112h28v-8h46v8h34v6h46v-8h40v-6h36v8h42v-8h46v8h42v56H0z"
+  />
+  <path
+    fill="#CCE8D8"
+    d="M0 130h50v-6h48v6h56v6h52v-6h36v-6h64v6h54v38H0z"
+  />
+  <!-- Stepping stones & grass tufts -->
+  <path fill="#F5EDF8" d="M146 150h16v6h-16zm24 4h22v6h-22zm30-4h16v6h-16z" />
+  <path
+    fill="#9EC8AE"
+    d="M24 142h4v4h4v-8h4v12H24zm296 6h4v-8h4v4h4v8h-12zm-226 4h4v4h-4zm174-10h4v4h-4z"
+  />
+  <!-- Pixel stems & leaves -->
+  <path
+    fill="#79A98B"
+    d="M64 124h4v18h-4zm4 9h7v4h-7zm-10-4h6v4h-6zm232-7h4v18h-4zm-6 8h6v4h-6zm-186 2h4v14h-4z"
+  />
+  <!-- Pink sakura, lavender & buttercream pixel flowers -->
+  <path fill="#F29EB9" d="M60 114h12v4h4v8h-4v4H60v-4h-4v-8h4z" />
+  <path fill="#FFF3B8" d="M64 119h4v5h-4z" />
+  <path fill="#BCA4E3" d="M286 112h12v4h4v8h-4v4h-12v-4h-4v-8h4z" />
+  <path fill="#FFF3B8" d="M290 117h4v5h-4z" />
+  <path fill="#FFE59D" d="M104 124h10v4h3v6h-3v4h-10v-4h-3v-6h3z" />
+  <path fill="#FFFFFF" d="M107 129h4v4h-4z" />
 </svg>

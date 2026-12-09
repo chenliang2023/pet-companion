@@ -6,7 +6,6 @@
     <title>Pixel Pets</title>
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="manager.css" />
-    <script src="i18n.js"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -18,16 +17,30 @@
             fill="none"
             aria-hidden="true"
           >
-            <path d="M6 8h6v4h8V8h6v16h-4v4H10v-4H6z" fill="currentColor" />
-            <path d="M11 16h3v3h-3zm7 0h3v3h-3z" fill="var(--surface)" />
-            <path d="M14 22h4v2h-4z" fill="var(--pink)" />
+            <path d="M5 10h6v4h10v-4h6v15h-4v4H9v-4H5z" fill="currentColor" />
+            <path d="M5 6h5v4H5zm17 0h5v4h-5z" fill="#F5A6C0" />
+            <path d="M10 17h3v3h-3zm9 0h3v3h-3z" fill="var(--surface)" />
+            <path d="M14 22h4v2h-4z" fill="#F5A6C0" />
           </svg>
           <h1 data-i18n="app.name">Pixel Pets</h1>
         </div>
-        <span class="topbar-note" data-i18n="app.tagline">A tiny companion for every day</span>
+        <span class="topbar-note" data-i18n="app.tagline"
+          >A tiny companion for every day</span
+        >
       </header>
-      <section class="companion-card" aria-label="Current pet and widget controls" data-i18n-aria="manager.companion">
+
+      <section
+        class="companion-card"
+        aria-label="Current pet and widget controls"
+        data-i18n-aria="manager.companion"
+      >
         <div class="active-stage" aria-hidden="true">
+          <span
+            id="active-status-pill"
+            class="active-status-badge"
+            data-i18n="manager.empty.status"
+            >No pet selected yet</span
+          >
           <div class="pet-ground"></div>
           <div id="active-sprite" class="active-sprite" hidden></div>
           <div id="active-fallback" class="active-fallback">
@@ -40,14 +53,20 @@
               <strong id="active-pet-name" class="active-pet-name"
                 >Meet your new friend</strong
               >
-              <span id="active-status-pill" class="active-status" data-i18n="manager.empty.status"
-                >No pet selected yet</span
+              <p
+                id="active-pet-sub"
+                class="active-pet-sub"
+                data-i18n="manager.empty.sub"
+              >
+                Visit the catalog to find a little friend.
+              </p>
             </div>
             <button
               id="open-widget"
               type="button"
               class="widget-shortcut"
-              title="Show floating pet" data-i18n-title="manager.open.title"
+              title="Show floating pet"
+              data-i18n-title="manager.open.title"
             >
               <span data-i18n="manager.open">Show pet</span>
               <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -55,9 +74,6 @@
               </svg>
             </button>
           </div>
-          <p id="active-pet-sub" class="active-pet-sub" data-i18n="manager.empty.sub">
-            Visit the catalog to find a little friend.
-          </p>
           <section id="scale-section" class="scale-section">
             <label class="scale-heading" for="pet-scale"
               ><span data-i18n="manager.scale">Pet size</span
@@ -74,14 +90,16 @@
               value="1"
             />
             <div class="scale-ticks" aria-hidden="true">
-              <span data-i18n="manager.scale.small">Small 0.75×</span><span data-i18n="manager.scale.large">Large 1.25×</span>
+              <span data-i18n="manager.scale.small">Small 0.75×</span
+              ><span data-i18n="manager.scale.large">Large 1.25×</span>
             </div>
           </section>
           <details class="summary-settings">
             <summary>
               <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M8 4h8l4 4v12H4V4h4zm8 0v5h4M8 13h8m-8 4h5" /></svg
-              ><span data-i18n="manager.summary.settings">Completion summary settings</span
+              ><span data-i18n="manager.summary.settings"
+                >Task summary settings</span
               ><svg
                 class="ui-icon summary-chevron"
                 viewBox="0 0 24 24"
@@ -92,7 +110,8 @@
             </summary>
             <div class="summary-fields">
               <label class="summary-switch"
-                ><span data-i18n="manager.summary.enabled">Generate completion summaries</span
+                ><span data-i18n="manager.summary.enabled"
+                  >Summarize progress and completion</span
                 ><input
                   id="summary-enabled"
                   type="checkbox"
@@ -101,28 +120,43 @@
                   disabled
               /></label>
               <label
-                >Summary model
+                ><span data-i18n="manager.summary.model">Summary model</span>
                 <select id="summary-model" disabled></select
               ></label>
               <label
-                >Thinking effort
+                ><span data-i18n="manager.summary.thinking"
+                  >Thinking effort</span
+                >
                 <select id="summary-thinking" disabled></select
               ></label>
-              <p data-i18n="manager.summary.note">A short excerpt from this turn is sent to the selected model. This may use your quota.</p>
+              <p data-i18n="manager.summary.note">
+                A short excerpt from this turn is sent to the selected model.
+                This may use your quota.
+              </p>
               <p id="summary-feedback" role="status" hidden></p>
             </div>
           </details>
         </div>
       </section>
-      <section class="library-controls" aria-label="Pet catalog" data-i18n-aria="manager.library.aria">
-        <nav class="tabs" aria-label="Catalog views" data-i18n-aria="manager.tabs.aria">
+
+      <section
+        class="library-controls"
+        aria-label="Pet catalog"
+        data-i18n-aria="manager.library.aria"
+      >
+        <nav
+          class="tabs"
+          aria-label="Catalog views"
+          data-i18n-aria="manager.tabs.aria"
+        >
           <button
             type="button"
             class="tab active"
             data-tab="market"
             aria-pressed="true"
           >
-            <span data-i18n="manager.market">Community catalog</span> <span id="market-count">…</span>
+            <span data-i18n="manager.market">Community catalog</span>
+            <span id="market-count" class="tab-badge">…</span>
           </button>
           <button
             type="button"
@@ -130,7 +164,8 @@
             data-tab="library"
             aria-pressed="false"
           >
-            <span data-i18n="manager.library">My pets</span> <span id="library-count">0</span>
+            <span data-i18n="manager.library">My pets</span>
+            <span id="library-count" class="tab-badge">0</span>
           </button>
         </nav>
         <div class="toolbar">
@@ -142,8 +177,10 @@
             <input
               id="search"
               type="search"
-              aria-label="Search by name, author, or ID" data-i18n-aria="manager.search.aria"
-              placeholder="Find a pet you love…" data-i18n-placeholder="manager.search.placeholder"
+              aria-label="Search by name, author, or ID"
+              data-i18n-aria="manager.search.aria"
+              placeholder="Find a pet you love…"
+              data-i18n-placeholder="manager.search.placeholder"
               autocomplete="off"
             />
             <kbd aria-hidden="true">/</kbd>
@@ -152,8 +189,10 @@
             id="refresh"
             type="button"
             class="refresh refresh-icon"
-            title="Refresh catalog" data-i18n-title="manager.refresh.title"
-            aria-label="Refresh catalog" data-i18n-aria="manager.refresh.title"
+            title="Refresh catalog"
+            data-i18n-title="manager.refresh.title"
+            aria-label="Refresh catalog"
+            data-i18n-aria="manager.refresh.title"
           >
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M19 9a7 7 0 1 0 0 6M19 4v5h-5" />
@@ -161,31 +200,54 @@
           </button>
         </div>
       </section>
+
       <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
       <div class="section-label">
-        <h2 id="list-title" data-i18n="manager.list.market">Meet new friends</h2>
+        <h2 id="list-title" data-i18n="manager.list.market">
+          Meet new friends
+        </h2>
         <span id="result-count" class="result-count"></span>
       </div>
+
       <section
         id="pet-list"
         class="pet-grid"
-        aria-label="宠物列表"
-        aria-label="Pet list" data-i18n-aria="manager.pets.aria"
+        aria-label="Pet list"
+        data-i18n-aria="manager.pets.aria"
       ></section>
+
       <nav
         id="catalog-pages"
         class="catalog-pages"
-        aria-label="Catalog pages" data-i18n-aria="manager.pages.aria"
+        aria-label="Catalog pages"
+        data-i18n-aria="manager.pages.aria"
         hidden
       >
-        <button id="page-prev" type="button" class="refresh" data-i18n="manager.previous">Previous</button
+        <button
+          id="page-prev"
+          type="button"
+          class="refresh"
+          data-i18n="manager.previous"
+        >
+          Previous</button
         ><span id="page-label" class="page-label"></span
-        ><button id="page-next" type="button" class="refresh" data-i18n="manager.next">Next</button>
+        ><button
+          id="page-next"
+          type="button"
+          class="refresh"
+          data-i18n="manager.next"
+        >
+          Next
+        </button>
       </nav>
+
       <footer class="footer">
-        <span data-i18n="manager.footer.local">Pets are stored locally</span><span data-i18n="manager.footer.source">Catalog by codex-pets.net</span>
+        <span data-i18n="manager.footer.local">Pets are stored locally</span
+        ><span data-i18n="manager.footer.source">Catalog by codex-pets.net</span>
       </footer>
     </main>
+
     <div id="detail-backdrop" class="detail-backdrop" hidden></div>
     <aside
       id="detail-panel"
@@ -195,12 +257,17 @@
       hidden
     >
       <div class="detail-topbar">
-        <span id="detail-category" class="detail-category" data-i18n="manager.market">Community catalog</span
+        <span
+          id="detail-category"
+          class="detail-category"
+          data-i18n="manager.market"
+          >Community catalog</span
         ><button
           id="detail-close"
           type="button"
           class="detail-close"
-          aria-label="Close details" data-i18n-aria="manager.detail.close"
+          aria-label="Close details"
+          data-i18n-aria="manager.detail.close"
         >
           <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="m6 6 12 12M6 18 18 6" />
@@ -210,7 +277,12 @@
       <div id="detail-content" class="detail-content">
         <div class="preview-stage">
           <div id="preview-sprite" class="preview-sprite"></div>
-          <span id="preview-state" class="preview-state" data-i18n="manager.preview.idle">Idle preview</span>
+          <span
+            id="preview-state"
+            class="preview-state"
+            data-i18n="manager.preview.idle"
+            >Idle preview</span
+          >
         </div>
         <div class="detail-heading">
           <h2 id="detail-name"></h2>
@@ -224,18 +296,30 @@
           </div>
           <div>
             <dt data-i18n="manager.license">License</dt>
-            <dd id="detail-license" data-i18n="manager.license.reading">Loading…</dd>
+            <dd id="detail-license" data-i18n="manager.license.reading">
+              Loading…
+            </dd>
           </div>
           <div>
             <dt data-i18n="manager.source">Source</dt>
             <dd>
-              <a id="detail-source" target="_blank" rel="noreferrer" data-i18n="manager.source.open">Open source ↗</a
+              <a
+                id="detail-source"
+                target="_blank"
+                rel="noreferrer"
+                data-i18n="manager.source.open"
+                >Open source ↗</a
               >
             </dd>
           </div>
         </dl>
         <p id="license-warning" class="license-warning" hidden></p>
-        <p id="active-indicator" class="active-indicator" hidden data-i18n="manager.active.indicator">
+        <p
+          id="active-indicator"
+          class="active-indicator"
+          hidden
+          data-i18n="manager.active.indicator"
+        >
           ✓ Keeping you company
         </p>
         <button
@@ -246,13 +330,48 @@
         >
           Select a pet to preview
         </button>
-        <button id="select-button" type="button" class="primary-button" hidden data-i18n="manager.select">
+        <button
+          id="select-button"
+          type="button"
+          class="primary-button"
+          hidden
+          data-i18n="manager.select"
+        >
           Set as current pet
         </button>
-        <button id="remove-pet" type="button" class="remove-button" hidden data-i18n="manager.remove">
+        <button
+          id="remove-pet"
+          type="button"
+          class="remove-button"
+          hidden
+          data-i18n="manager.remove"
+        >
           Remove from this device
         </button>
-        <p class="detail-footnote" data-i18n="manager.detail.footnote">Assets stay on this device. Pet packages are never executed.</p>
+        <div id="remove-confirm-box" class="remove-confirm-box" hidden>
+          <p id="remove-confirm-text"></p>
+          <div class="remove-confirm-actions">
+            <button
+              id="remove-cancel"
+              type="button"
+              class="refresh"
+              data-i18n="manager.remove.cancel"
+            >
+              Keep pet
+            </button>
+            <button
+              id="remove-confirm"
+              type="button"
+              class="danger-confirm-btn"
+              data-i18n="manager.remove.yes"
+            >
+              Confirm remove
+            </button>
+          </div>
+        </div>
+        <p class="detail-footnote" data-i18n="manager.detail.footnote">
+          Assets stay on this device. Pet packages are never executed.
+        </p>
       </div>
     </aside>
     <script src="i18n.js"></script>

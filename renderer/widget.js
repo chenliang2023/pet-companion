@@ -2,6 +2,7 @@
   const bridge = window.pluginBridge;
   const $ = (id) => document.getElementById(id);
   const t = (key, values) => window.petI18n.t(key, values);
+  const md = window.petMarkdown;
   const root = $("pet-window");
   const sprite = $("sprite");
   const fallback = $("fallback");
@@ -21,20 +22,29 @@
     "working",
     "review",
   ];
-  const labels = {
-    waiting: t("widget.state.waiting"),
+  const buildLabels = () => ({
+    waiting: t("widget.state.blocked"),
     error: t("widget.state.error"),
-    completed: t("widget.state.completed"),
+    completed: t("widget.state.done"),
     summarizing: t("widget.state.summarizing"),
-    "summary-error": t("widget.state.summaryError"),
+    "summary-error": t("widget.state.done"),
     working: t("widget.state.working"),
     idle: t("widget.state.idle"),
     unknown: t("widget.state.unknown"),
-  };
+  });
+  const labels = buildLabels();
   const drafts = new Map();
+  const askDrafts = new Map();
   const messages = new Map();
   const acknowledged = new Map();
-  const mutedProgress = new Set();
+  const arrivalSeq = new Map();
+  let nextArrivalSeq = 0;
+  const historyStore = new Map();
+  const historySeq = new Map();
+  const expandedMessages = new Set();
+  const scrolledHistoryIds = new Set();
+  const HISTORY_ROUNDS = 3;
+  const LONG_MESSAGE_CHARS = 180;
   let bubbleOpen = false;
   let expandedBubble = false;
   let fitFrame = 0;
@@ -42,16 +52,20 @@
   let fitSettlesAt = 0;
   let viewportZoom = 1;
   let fitAnchor = null;
+  let hostMinWidth = 120;
+  let hostMinHeight = 120;
+  let lastRequestedSize = null;
   let drag = null;
   let panelResize = null;
   let bubbleTimer = 0;
   let bubbleRemaining = 6000;
   let bubbleDeadline = 0;
-  let expandedTask = null;
-  let chatOpen = false;
-  const groupOpen = new Map();
-  const taskOrder = new Map();
-  let orderCounter = 0;
+  let activeTaskId = null;
+  let viewMode = "list"; // "list" | "detail" | "settings"
+  let returnViewFromSettings = "list";
+  let hidePetConfirmTimer = 0;
+  let hidePetConfirming = false;
+  let hiddenItems = [];
   let dragFrame = 0;
   let dragged = false;
   const defaults = {
@@ -59,10 +73,29 @@
     height: 380,
     fontSize: 15,
     fontFamily: "sans",
+    maxTasks: 5,
+    bubbleScope: "summary",
+    bubbleSize: 3,
   };
+  const BUBBLE_SCOPES = ["quiet", "summary", "milestones", "all"];
+  const BUBBLE_SIZE_PRESETS = {
+    1: { width: 212, expandedWidth: 292, lines: 2.5, scale: 0.88 },
+    2: { width: 240, expandedWidth: 326, lines: 3, scale: 0.94 },
+    3: { width: 268, expandedWidth: 360, lines: 4, scale: 1.0 },
+    4: { width: 308, expandedWidth: 412, lines: 5, scale: 1.08 },
+    5: { width: 352, expandedWidth: 464, lines: 6, scale: 1.16 },
+  };
+  const NOTABLE_PHASES = new Set([
+    "waiting-subagents",
+    "compacting",
+    "retrying",
+    "recovering",
+  ]);
   let settings = { ...defaults };
   let committedSettings = { ...defaults };
   let savingSettings = false;
+  let summariesEnabled = true;
+  let panelNoticeTimer = 0;
   let bubbleItems = [];
   let bubbleId = null;
   let bubbleKey = "";
@@ -70,10 +103,11 @@
   let data = { tasks: [], count: null };
   let visible = [];
   let spotlight = null;
-  let selected = null;
   let renderKey = "";
+  let askRenderKey = "";
   let petId;
   let atlasRows = 9;
+  let spriteBounds = null;
   let scale = 1;
   let row = 0;
   let frame = 0;
@@ -82,8 +116,122 @@
   let lastY = window.screenY;
   let previousInsets = "";
 
+  function measureSpriteBounds(dataUrl, rows) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const cols = 8;
+          const cellW = Math.floor(img.naturalWidth / cols);
+          const cellH = Math.floor(img.naturalHeight / rows);
+          if (!cellW || !cellH) return resolve(null);
+          const canvas = document.createElement("canvas");
+          canvas.width = cellW;
+          canvas.height = cellH;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return resolve(null);
+          let minX = cellW,
+            minY = cellH,
+            maxX = -1,
+            maxY = -1;
+          const samples = [
+            [0, 0],
+            [0, 1],
+            [0, 2],
+            [0, 3],
+            [0, 4],
+            [0, 5],
+            [7, 0],
+          ];
+          for (const [r, c] of samples) {
+            if (r >= rows) continue;
+            ctx.clearRect(0, 0, cellW, cellH);
+            ctx.drawImage(
+              img,
+              c * cellW,
+              r * cellH,
+              cellW,
+              cellH,
+              0,
+              0,
+              cellW,
+              cellH,
+            );
+            const pixels = ctx.getImageData(0, 0, cellW, cellH).data;
+            for (let y = 0; y < cellH; y++) {
+              for (let x = 0; x < cellW; x++) {
+                if (pixels[(y * cellW + x) * 4 + 3] > 16) {
+                  if (x < minX) minX = x;
+                  if (y < minY) minY = y;
+                  if (x > maxX) maxX = x;
+                  if (y > maxY) maxY = y;
+                }
+              }
+            }
+          }
+          if (maxX < minX || maxY < minY) return resolve(null);
+          resolve({
+            leftRatio: minX / cellW,
+            topRatio: minY / cellH,
+            widthRatio: (maxX - minX + 1) / cellW,
+            heightRatio: (maxY - minY + 1) / cellH,
+          });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
+    });
+  }
+
+  function applyPetGeometry() {
+    if (!sprite.hidden) {
+      const fullW = Math.round(112 * scale);
+      const fullH = Math.round(122 * scale);
+      const bounds = spriteBounds || {
+        leftRatio: 0.14,
+        topRatio: 0.14,
+        widthRatio: 0.72,
+        heightRatio: 0.78,
+      };
+      const pad = 4;
+      const hitLeft = Math.max(0, Math.floor(bounds.leftRatio * fullW) - pad);
+      const hitTop = Math.max(0, Math.floor(bounds.topRatio * fullH) - pad);
+      const hitW = Math.max(
+        40,
+        Math.min(fullW, Math.ceil(bounds.widthRatio * fullW) + pad * 2),
+      );
+      const hitH = Math.max(
+        40,
+        Math.min(fullH, Math.ceil(bounds.heightRatio * fullH) + pad * 2),
+      );
+      root.style.setProperty("--pet-width", `${hitW}px`);
+      root.style.setProperty("--pet-height", `${hitH}px`);
+      root.style.setProperty(
+        "--pet-tail-offset",
+        `${Math.max(16, Math.round(hitW / 2 - 5))}px`,
+      );
+      sprite.style.width = `${fullW}px`;
+      sprite.style.height = `${fullH}px`;
+      sprite.style.left = `${-hitLeft}px`;
+      sprite.style.top = `${-hitTop}px`;
+      sprite.style.transform = "";
+    } else {
+      const hitW = Math.max(44, Math.ceil(56 * scale) + 10);
+      const hitH = Math.max(48, Math.ceil(62 * scale) + 10);
+      root.style.setProperty("--pet-width", `${hitW}px`);
+      root.style.setProperty("--pet-height", `${hitH}px`);
+      root.style.setProperty(
+        "--pet-tail-offset",
+        `${Math.max(16, Math.round(hitW / 2 - 5))}px`,
+      );
+      fallback.style.transform = `scale(${scale})`;
+    }
+    scheduleWindowFit();
+  }
+
   function fitToScreen() {
-    // Screen work areas and native window coordinates are in DIPs; the panel uses CSS pixels.
     const {
       availLeft: left,
       availTop: top,
@@ -131,28 +279,87 @@
     );
   }
 
+  function getBubbleSizePreset(sizeValue = settings.bubbleSize) {
+    return BUBBLE_SIZE_PRESETS[sizeValue] || BUBBLE_SIZE_PRESETS[3];
+  }
+
+  function normalizeClientSettings(value) {
+    const raw = value && typeof value === "object" ? value : {};
+    const familyMap = { rounded: "cute" };
+    const fontFamily = familyMap[raw.fontFamily] || raw.fontFamily;
+    return {
+      width:
+        typeof raw.width === "number" && Number.isFinite(raw.width)
+          ? Math.round(Math.max(280, Math.min(1200, raw.width)))
+          : defaults.width,
+      height:
+        typeof raw.height === "number" && Number.isFinite(raw.height)
+          ? Math.round(Math.max(240, Math.min(1000, raw.height)))
+          : defaults.height,
+      fontSize:
+        typeof raw.fontSize === "number" && Number.isFinite(raw.fontSize)
+          ? Math.round(Math.max(10, Math.min(24, raw.fontSize)))
+          : defaults.fontSize,
+      fontFamily: ["pixel", "cute", "hand", "sans", "system"].includes(
+        fontFamily,
+      )
+        ? fontFamily
+        : defaults.fontFamily,
+      maxTasks:
+        typeof raw.maxTasks === "number" && Number.isFinite(raw.maxTasks)
+          ? Math.round(Math.max(1, Math.min(20, raw.maxTasks)))
+          : defaults.maxTasks,
+      bubbleScope: BUBBLE_SCOPES.includes(raw.bubbleScope)
+        ? raw.bubbleScope
+        : defaults.bubbleScope,
+      bubbleSize:
+        typeof raw.bubbleSize === "number" && Number.isFinite(raw.bubbleSize)
+          ? Math.round(Math.max(1, Math.min(5, raw.bubbleSize)))
+          : defaults.bubbleSize,
+    };
+  }
+
   function applySettings(value) {
-    root.style.setProperty("--panel-width", `${value.width}px`);
-    root.style.setProperty("--panel-height", `${value.height}px`);
-    root.style.setProperty("--ui-font-size", `${value.fontSize}px`);
+    const safe = normalizeClientSettings(value);
+    const bubblePreset = getBubbleSizePreset(safe.bubbleSize);
+    root.dataset.font = safe.fontFamily;
+    root.style.setProperty("--panel-width", `${safe.width}px`);
+    root.style.setProperty("--panel-height", `${safe.height}px`);
+    root.style.setProperty("--ui-font-size", `${safe.fontSize}px`);
     root.style.setProperty(
       "--ui-small-size",
-      `${Math.max(13, value.fontSize - 2)}px`,
+      `${Math.max(9, safe.fontSize - 2)}px`,
     );
-    root.style.setProperty("--ui-heading-size", `${value.fontSize + 3}px`);
+    root.style.setProperty(
+      "--ui-heading-size",
+      `${Math.max(12, safe.fontSize + 2)}px`,
+    );
+    root.style.setProperty("--bubble-width", `${bubblePreset.width}px`);
+    root.style.setProperty(
+      "--bubble-expanded-width",
+      `${bubblePreset.expandedWidth}px`,
+    );
+    root.style.setProperty("--bubble-lines", String(bubblePreset.lines));
+    root.style.setProperty("--bubble-font-scale", String(bubblePreset.scale));
     root.style.setProperty(
       "--widget-font",
       {
-        rounded: "var(--font-display)",
+        pixel: "var(--font-pixel)",
+        cute: "var(--font-cute)",
+        hand: "var(--font-hand)",
         sans: "var(--font-body)",
         system: "system-ui, sans-serif",
-      }[value.fontFamily] || "var(--font-body)",
+      }[safe.fontFamily] || "var(--font-body)",
     );
     root.classList.toggle(
       "narrow-panel",
-      Math.min(value.width, innerWidth) < 380,
+      Math.min(safe.width, innerWidth) < 380,
     );
-    $("font-size-value").textContent = `${value.fontSize} px`;
+    $("font-size-value").textContent = `${safe.fontSize} px`;
+    $("max-tasks-value").textContent = String(safe.maxTasks);
+    $("bubble-size-value").textContent = t(
+      `widget.bubble.size.${safe.bubbleSize}`,
+    );
     scheduleWindowFit();
   }
 
@@ -167,15 +374,23 @@
         resizeTimer = setTimeout(scheduleWindowFit, delay);
         return;
       }
-      // Windows can report outer and inner bounds a frame apart while resizing.
-      // Ignore native rounding noise instead of mistaking it for a zoom change.
       const measuredZoom = window.outerWidth / window.innerWidth || 1;
       if (Math.abs(measuredZoom - viewportZoom) > 0.04)
         viewportZoom = Math.round(measuredZoom * 20) / 20;
       const zoom = viewportZoom;
+      // Learn OS / Electron minimum window clamp (PI-Desktop defaults to 120x120, Win32 may clamp wider).
+      if (lastRequestedSize) {
+        if (window.outerWidth > lastRequestedSize.width + 2) {
+          hostMinWidth = Math.max(hostMinWidth, window.outerWidth);
+        }
+        if (window.outerHeight > lastRequestedSize.height + 2) {
+          hostMinHeight = Math.max(hostMinHeight, window.outerHeight);
+        }
+        lastRequestedSize = null;
+      }
       const availableWidth = (screen.availWidth || 1920) / zoom;
       const availableHeight = (screen.availHeight || 1080) / zoom;
-      const pet = document.querySelector(".pet-stage");
+      const pet = $("pet-stage");
       const bubble = $("bubble");
       const petBox = pet.getBoundingClientRect();
       fitAnchor ||= {
@@ -188,43 +403,60 @@
       const panelHeight =
         parseFloat(root.style.getPropertyValue("--panel-height")) ||
         settings.height;
+      const bubblePreset = getBubbleSizePreset();
       const width = Math.min(
         availableWidth,
         Math.max(
-          120 / zoom,
-          pet.getBoundingClientRect().width + 8,
+          hostMinWidth / zoom,
+          petBox.width + 8,
           panel.hidden ? 0 : panelWidth + 8,
-          bubble.hidden ? 0 : (expandedBubble ? 340 : 260) + 8,
+          bubble.hidden
+            ? 0
+            : (expandedBubble
+                ? bubblePreset.expandedWidth
+                : bubblePreset.width) + 8,
         ),
       );
       root.style.width = `${width}px`;
+      if (!bubble.hidden) {
+        const currentBubble = bubbleItems.find((item) => item.id === bubbleId);
+        if (currentBubble) syncBubbleOverflow(currentBubble);
+      }
       const companionHeight = document
         .querySelector(".companion")
         .getBoundingClientRect().height;
       if (!panel.hidden) {
-        const contentHeight = [...$("task-list").children].reduce(
-          (total, element) =>
-            total +
-            element.getBoundingClientRect().height +
-            (parseFloat(getComputedStyle(element).marginTop) || 0),
-          0,
-        );
-        const naturalHeight =
-          panel.classList.contains("settings-open") || panelResize
-            ? panelHeight
-            : panel.querySelector(".activity-header").getBoundingClientRect()
-                .height +
-              contentHeight +
-              20;
+        let naturalHeight = panelHeight;
+        if (viewMode === "list" && !panelResize) {
+          const listEl = $("task-list");
+          const listStyle = getComputedStyle(listEl);
+          const contentHeight =
+            [...listEl.children].reduce((total, element) => {
+              const st = getComputedStyle(element);
+              return (
+                total +
+                element.getBoundingClientRect().height +
+                (parseFloat(st.marginTop) || 0) +
+                (parseFloat(st.marginBottom) || 0)
+              );
+            }, 0) +
+            (parseFloat(listStyle.paddingTop) || 0) +
+            (parseFloat(listStyle.paddingBottom) || 0);
+          naturalHeight =
+            panel.querySelector(".activity-header").getBoundingClientRect()
+              .height +
+            contentHeight +
+            10;
+        }
         panel.style.height = `${Math.max(100, Math.min(panelHeight, naturalHeight, availableHeight - companionHeight - 18))}px`;
       }
       const height = Math.min(
         availableHeight,
         Math.max(
-          120 / zoom,
+          hostMinHeight / zoom,
           document.querySelector(".companion").getBoundingClientRect().height +
             8 +
-            (panel.hidden ? 0 : panel.getBoundingClientRect().height + 10),
+            (panel.hidden ? 0 : panel.getBoundingClientRect().height + 8),
         ),
       );
       root.style.height = `${height}px`;
@@ -265,18 +497,22 @@
       )
         return;
       fitSettlesAt = performance.now() + 180;
+      lastRequestedSize = { width: targetWidth, height: targetHeight };
       window.resizeTo(targetWidth, targetHeight);
       window.moveTo(targetX, targetY);
-      // moveTo can round native bounds upwards at fractional Windows display scales.
       window.resizeTo(targetWidth, targetHeight);
     });
   }
 
   function fillSettings() {
+    settings = normalizeClientSettings(settings);
     $("panel-width").value = settings.width;
     $("panel-height").value = settings.height;
+    $("panel-max-tasks").value = settings.maxTasks;
     $("panel-font-size").value = settings.fontSize;
     $("panel-font-family").value = settings.fontFamily;
+    $("panel-bubble-scope").value = settings.bubbleScope;
+    $("panel-bubble-size").value = settings.bubbleSize;
     applySettings(settings);
   }
 
@@ -284,19 +520,141 @@
     return {
       width: Number($("panel-width").value),
       height: Number($("panel-height").value),
+      maxTasks: Number($("panel-max-tasks").value),
       fontSize: Number($("panel-font-size").value),
       fontFamily: $("panel-font-family").value,
+      bubbleScope: $("panel-bubble-scope").value,
+      bubbleSize: Number($("panel-bubble-size").value),
     };
   }
 
-  function showSettings(show) {
-    $("display-settings").hidden = !show;
-    panel.classList.toggle("settings-open", show);
-    $("display-settings-toggle").setAttribute("aria-expanded", String(show));
-    fillSettings();
+  function clearPanelNotice() {
+    clearTimeout(panelNoticeTimer);
+    panelNoticeTimer = 0;
+    const notice = $("panel-notice");
+    if (notice) {
+      notice.hidden = true;
+      notice.textContent = "";
+    }
   }
 
-  function say(id, title, text = "", state = "idle", dismissible = true) {
+  function showPanelNotice(text, tone = "ok", durationMs = 2600) {
+    const notice = $("panel-notice");
+    if (!notice || !text) return;
+    clearTimeout(panelNoticeTimer);
+    notice.textContent = text;
+    notice.dataset.tone = tone;
+    notice.hidden = false;
+    if (durationMs > 0) {
+      panelNoticeTimer = setTimeout(() => {
+        notice.hidden = true;
+        notice.textContent = "";
+      }, durationMs);
+    }
+  }
+
+  function resetHidePetConfirm() {
+    clearTimeout(hidePetConfirmTimer);
+    hidePetConfirming = false;
+    const btn = $("hide-pet-button");
+    btn.classList.remove("confirming");
+    btn.textContent = t("widget.hidePet");
+  }
+
+  function renderHiddenSessions() {
+    const box = $("hidden-sessions-box");
+    const list = $("hidden-sessions-list");
+    box.hidden = !hiddenItems.length;
+    if (!hiddenItems.length) {
+      list.replaceChildren();
+      return;
+    }
+    $("hidden-sessions-title").textContent = t("widget.hidden.title", {
+      count: hiddenItems.length,
+    });
+    list.replaceChildren(
+      ...hiddenItems.map((item) => {
+        const rowEl = node("div", "hidden-session-row");
+        const titleEl = node("span", "", item.title);
+        titleEl.title = item.title;
+        const restore = node("button", "link-button", t("widget.hidden.restore"));
+        restore.type = "button";
+        restore.dataset.unhideSession = item.id;
+        rowEl.append(titleEl, restore);
+        return rowEl;
+      }),
+    );
+  }
+
+  async function loadHiddenSessions() {
+    if (!bridge?.invoke) return;
+    try {
+      const res = await bridge.invoke("pet.widget.hiddenSessions");
+      if (!disposed && Array.isArray(res?.items)) {
+        hiddenItems = res.items;
+        renderHiddenSessions();
+      }
+    } catch {
+      /* optional host support */
+    }
+  }
+
+  function setView(nextView) {
+    if (nextView === "settings" && viewMode !== "settings") {
+      returnViewFromSettings = viewMode;
+      void loadHiddenSessions();
+    }
+    if (nextView !== "settings") {
+      if (viewMode === "settings") {
+        settings = { ...committedSettings };
+        applySettings(settings);
+      }
+      resetHidePetConfirm();
+    }
+    viewMode = nextView;
+    panel.dataset.view = viewMode;
+    $("display-settings").hidden = viewMode !== "settings";
+    $("task-list").hidden = viewMode !== "list";
+    $("task-detail-view").hidden = viewMode !== "detail";
+    $("task-nav").hidden = viewMode !== "detail" || visible.length <= 1;
+    $("nav-back").hidden = viewMode === "list";
+    $("activity-mark").hidden = viewMode !== "list";
+    $("display-settings-toggle").setAttribute(
+      "aria-expanded",
+      String(viewMode === "settings"),
+    );
+    if (viewMode === "settings") fillSettings();
+    renderKey = "";
+    render();
+  }
+
+  function say(
+    id,
+    title,
+    text = "",
+    state = "idle",
+    dismissible = true,
+    options = {},
+  ) {
+    const autoHideMs =
+      typeof options.autoHideMs === "number" && options.autoHideMs > 0
+        ? options.autoHideMs
+        : 0;
+    if (!panel.hidden) {
+      const tone =
+        state === "error"
+          ? "error"
+          : state === "waiting" || state === "working"
+            ? "warn"
+            : "ok";
+      const line = text && text !== title ? `${title} · ${text}` : title;
+      showPanelNotice(
+        line,
+        tone,
+        state === "working" ? 0 : autoHideMs || 2800,
+      );
+      return;
+    }
     messages.set(id, {
       id: `message:${id}`,
       title,
@@ -304,12 +662,58 @@
       state,
       localId: id,
       dismissible,
+      autoHideMs,
     });
-    // Feedback stays available until acknowledged; repeated operations replace their own status.
     bubbleId = `message:${id}`;
     acknowledged.delete(bubbleId);
     bubbleOpen = true;
     renderBubbles();
+  }
+
+  function workingBubbleText(task) {
+    const phaseKey = {
+      "waiting-model": "widget.phase.waitingModel",
+      "waiting-subagents": "widget.phase.waitingSubagents",
+      compacting: "widget.phase.compacting",
+      retrying: "widget.phase.retrying",
+      recovering: "widget.phase.recovering",
+    }[task.activityPhase];
+    const toolText = task.lastTool?.name
+      ? t(
+          task.lastTool.status === "error"
+            ? "widget.tool.error"
+            : "widget.tool.done",
+          { tool: task.lastTool.name },
+        )
+      : "";
+    const candidates = [];
+    if (task.progress) {
+      candidates.push({
+        at: task.progressAt || 1,
+        priority: 3,
+        text: task.progress,
+      });
+    }
+    if (toolText) {
+      candidates.push({
+        at: task.lastToolAt || 0,
+        priority: 2,
+        text: toolText,
+      });
+    }
+    if (
+      phaseKey &&
+      (task.activityPhase !== "waiting-model" || !task.progress)
+    ) {
+      candidates.push({
+        at: task.activityAt || 0,
+        priority: 1,
+        text: t(phaseKey),
+      });
+    }
+    if (!candidates.length) return t("widget.task.working");
+    candidates.sort((a, b) => b.at - a.at || b.priority - a.priority);
+    return candidates[0].text;
   }
 
   function taskMessage(task) {
@@ -321,41 +725,144 @@
       error: t("widget.task.error"),
       "summary-error": t("widget.task.summaryError"),
     };
+    let text = task.summary || task.summaryStatus || "";
+    if (!text) {
+      if (task.state === "working") {
+        text = workingBubbleText(task);
+      } else if (task.state === "waiting") {
+        const firstQuestion = task.pendingAsks?.[0]?.questions?.[0]?.question;
+        text =
+          task.waitingKind === "plan"
+            ? t("widget.waiting.plan")
+            : task.waitingKind === "permission"
+              ? t("widget.waiting.permission")
+              : task.waitingKind === "ask"
+                ? firstQuestion
+                  ? t("widget.waiting.askQuestion", {
+                      question:
+                        firstQuestion.length > 48
+                          ? `${firstQuestion.slice(0, 48)}…`
+                          : firstQuestion,
+                    })
+                  : t("widget.waiting.ask")
+                : descriptions.waiting;
+      } else {
+        text = descriptions[task.state] || "";
+      }
+    }
     return {
-      id: task.key
-        ? `result:${task.key}`
-        : `task:${task.id}:${task.turnId || ""}`,
+      id: task.key ? `result:${task.key}` : `task:${task.id}`,
       title: task.title,
-      text:
-        task.summary ||
-        task.summaryStatus ||
-        (task.state === "working" ? task.progress : "") ||
-        descriptions[task.state] ||
-        "",
+      text,
       state: task.state,
       task,
       dismissible: true,
     };
   }
 
+  function workingBubbleTextForScope(task, scope) {
+    if (scope === "all") return workingBubbleText(task);
+    if (scope === "quiet") return null;
+    const effective =
+      scope === "summary" && !summariesEnabled ? "milestones" : scope;
+    const phaseKey = NOTABLE_PHASES.has(task.activityPhase)
+      ? {
+          "waiting-subagents": "widget.phase.waitingSubagents",
+          compacting: "widget.phase.compacting",
+          retrying: "widget.phase.retrying",
+          recovering: "widget.phase.recovering",
+        }[task.activityPhase]
+      : null;
+    const candidates = [];
+    if (effective === "summary") {
+      if (task.summaryProgress) {
+        candidates.push({
+          at: task.summaryProgressAt || task.progressAt || 1,
+          priority: 3,
+          text: task.summaryProgress,
+        });
+      }
+    } else if (effective === "milestones") {
+      if (task.progress) {
+        candidates.push({
+          at: task.progressAt || 1,
+          priority: 3,
+          text: task.progress,
+        });
+      }
+    }
+    if (phaseKey) {
+      candidates.push({
+        at: task.activityAt || 0,
+        priority: 2,
+        text: t(phaseKey),
+      });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => b.at - a.at || b.priority - a.priority);
+    return candidates[0].text;
+  }
+
+  function bubbleTaskMessage(task) {
+    const scope = settings.bubbleScope || "summary";
+    if (task.state === "working") {
+      const text = workingBubbleTextForScope(task, scope);
+      if (!text) return null;
+      return {
+        id: `task:${task.id}`,
+        title: task.title,
+        text,
+        state: task.state,
+        task,
+        dismissible: true,
+      };
+    }
+    if (
+      task.state === "summarizing" &&
+      (scope === "quiet" || scope === "summary")
+    ) {
+      return null;
+    }
+    return taskMessage(task);
+  }
+
   const messageSignature = (item) =>
     JSON.stringify([item.state, item.title, item.text]);
-  const notificationSignature = (item) =>
-    item.task && item.state === "working" && item.task.steps?.length
-      ? JSON.stringify([item.state, item.title, item.task.steps.at(-1).id])
-      : messageSignature(item);
-  // Acknowledging progress mutes its whole turn, independent of later wording.
-  const acknowledgement = (item) =>
-    item.task && item.state === "working" ? "working" : messageSignature(item);
-  const importance = (item) =>
-    ({
-      waiting: 0,
-      error: 1,
-      "summary-error": 2,
-      completed: 3,
-      summarizing: 4,
-      working: 5,
-    })[item.state] ?? 6;
+  const notificationSignature = (item) => messageSignature(item);
+  const acknowledgement = (item) => messageSignature(item);
+  const isTransientLocal = (item) => !item.task && item.autoHideMs > 0;
+  const isUrgentState = (item) =>
+    item.state === "waiting" || item.state === "error";
+  const compareLiveOrder = (a, b) => {
+    const transientDiff = Number(isTransientLocal(a)) - Number(isTransientLocal(b));
+    if (transientDiff !== 0) return transientDiff;
+    const activeDiff = (b.task?.lastActiveAt || 0) - (a.task?.lastActiveAt || 0);
+    if (activeDiff !== 0) return activeDiff;
+    const seqDiff = (b.task?.liveSeq || 0) - (a.task?.liveSeq || 0);
+    if (seqDiff !== 0) return seqDiff;
+    return (arrivalSeq.get(b.id) || 0) - (arrivalSeq.get(a.id) || 0);
+  };
+  const compareChangedOrder = (a, b) => {
+    const transientDiff = Number(isTransientLocal(a)) - Number(isTransientLocal(b));
+    if (transientDiff !== 0) return transientDiff;
+    const urgentDiff = Number(isUrgentState(b)) - Number(isUrgentState(a));
+    if (urgentDiff !== 0) return urgentDiff;
+    return compareLiveOrder(a, b);
+  };
+
+  function syncBubbleOverflow(current) {
+    const contentEl = $("bubble-content");
+    const overflows =
+      !expandedBubble &&
+      contentEl.scrollHeight > contentEl.clientHeight + 2;
+    contentEl.classList.toggle("is-clipped", overflows);
+    $("bubble-expand").hidden = !expandedBubble && !overflows;
+    $("bubble-footer").hidden =
+      $("bubble-task").hidden &&
+      $("bubble-expand").hidden &&
+      $("bubble-dismiss").hidden;
+  }
+
   function stopBubbleTimer() {
     clearTimeout(bubbleTimer);
     if (bubbleDeadline)
@@ -365,29 +872,53 @@
   function startBubbleTimer() {
     stopBubbleTimer();
     const item = bubbleItems.find((value) => value.id === bubbleId);
+    const shouldAutoHide =
+      item && (item.state === "working" || item.autoHideMs > 0);
     if (
       !bubbleOpen ||
-      !item ||
-      item.state !== "working" ||
+      !shouldAutoHide ||
       expandedBubble ||
       drag ||
       $("bubble").matches(":hover, :focus-within")
     )
       return;
-    bubbleDeadline = performance.now() + bubbleRemaining;
+    const duration = Math.max(100, bubbleRemaining || item.autoHideMs || 6000);
+    bubbleDeadline = performance.now() + duration;
     bubbleTimer = setTimeout(() => {
+      if (item.localId && item.autoHideMs > 0) {
+        messages.delete(item.localId);
+      }
       bubbleOpen = false;
       stopBubbleTimer();
       renderBubbles();
-    }, bubbleRemaining);
+    }, duration);
+  }
+  function hideBubbleOnly() {
+    const item = bubbleItems.find((value) => value.id === bubbleId);
+    if (item) {
+      acknowledged.set(item.id, acknowledgement(item));
+    }
+    if (item?.localId && item.autoHideMs > 0) {
+      messages.delete(item.localId);
+    }
+    bubbleOpen = false;
+    stopBubbleTimer();
+    renderBubbles();
   }
   function dismissBubble() {
     const item = bubbleItems.find((value) => value.id === bubbleId);
     if (item) acknowledged.set(item.id, acknowledgement(item));
-    if (item?.task && item.state === "working") mutedProgress.add(item.id);
+    if (item?.localId) {
+      messages.delete(item.localId);
+    }
+    const resultKey = item?.task?.key;
     bubbleOpen = false;
     stopBubbleTimer();
-    renderBubbles();
+    if (resultKey) {
+      void dismissResult(resultKey);
+    } else {
+      renderBubbles();
+    }
   }
   function renderBubbles() {
     if (drag || panelResize) return;
@@ -395,7 +926,16 @@
       (task) =>
         task.key || task.state === "waiting" || task.state === "working",
     );
-    const allItems = [...messages.values(), ...tasks.map(taskMessage)];
+    // Clear transient "sent" notices once that session is visibly running/waiting.
+    for (const task of tasks) {
+      if (task.state === "working" || task.state === "waiting") {
+        messages.delete(`send:${task.id}`);
+      }
+    }
+    const allItems = [
+      ...messages.values(),
+      ...tasks.map(bubbleTaskMessage).filter(Boolean),
+    ];
     if (data.available === false)
       allItems.push({
         id: "connection",
@@ -406,17 +946,35 @@
     const ids = new Set(allItems.map((item) => item.id));
     for (const id of acknowledged.keys())
       if (!ids.has(id)) acknowledged.delete(id);
-    for (const id of mutedProgress) if (!ids.has(id)) mutedProgress.delete(id);
-    bubbleItems = allItems
-      .filter(
-        (item) =>
-          !(item.state === "working" && mutedProgress.has(item.id)) &&
-          acknowledged.get(item.id) !== acknowledgement(item),
-      )
-      .sort((a, b) => importance(a) - importance(b));
-    const changed = bubbleItems.filter(
+    for (const id of arrivalSeq.keys())
+      if (!ids.has(id)) arrivalSeq.delete(id);
+    // Keep bubbles strictly suppressed while the task panel is open, while still
+    // recording seen signatures so already-viewed updates don't replay on close.
+    if (!panel.hidden) {
+      messageSignatures = new Map(
+        allItems.map((item) => [item.id, notificationSignature(item)]),
+      );
+      bubbleItems = [];
+      bubbleOpen = false;
+      expandedBubble = false;
+      $("bubble").classList.remove("expanded");
+      const wasVisible = !$("bubble").hidden;
+      $("bubble").hidden = true;
+      stopBubbleTimer();
+      if (wasVisible) scheduleWindowFit();
+      return;
+    }
+    const activeUnacked = allItems.filter(
+      (item) => acknowledged.get(item.id) !== acknowledgement(item),
+    );
+    const changed = activeUnacked.filter(
       (item) => messageSignatures.get(item.id) !== notificationSignature(item),
     );
+    for (const item of changed) {
+      arrivalSeq.set(item.id, ++nextArrivalSeq);
+    }
+    changed.sort(compareChangedOrder);
+    bubbleItems = [...activeUnacked].sort(compareLiveOrder);
     messageSignatures = new Map(
       allItems.map((item) => [item.id, notificationSignature(item)]),
     );
@@ -424,7 +982,10 @@
     const candidate = changed[0];
     if (
       candidate &&
-      (!bubbleOpen || !previous || importance(candidate) < importance(previous))
+      (!bubbleOpen ||
+        !previous ||
+        !isTransientLocal(candidate) ||
+        isTransientLocal(previous))
     ) {
       bubbleId = candidate.id;
       bubbleOpen = true;
@@ -442,6 +1003,7 @@
     const key = messageSignature(current);
     const identity = `${current.id}:${current.state}`;
     const newMessage = wasHidden || $("bubble").dataset.message !== identity;
+    const contentChanged = key !== bubbleKey;
     $("bubble").dataset.message = identity;
     $("bubble-count").textContent =
       data.count > 1 ? t("widget.moreTasks", { count: data.count }) : "";
@@ -449,34 +1011,56 @@
     $("bubble-pager").hidden = true;
     $("bubble-task").hidden = !current.task;
     $("bubble-dismiss").hidden = current.state === "working";
-    $("bubble-footer").hidden = current.state === "working" && !expandedBubble;
-    if (key === bubbleKey && !newMessage) return;
+    if (!contentChanged && !newMessage) return;
     bubbleKey = key;
     if (newMessage) {
       expandedBubble = false;
       $("bubble").classList.remove("expanded");
-      $("bubble-content").scrollTop = 0;
-      bubbleRemaining = 6000;
+    }
+    const shouldRenewTimer =
+      newMessage ||
+      (contentChanged &&
+        (current.state === "working" || current.autoHideMs > 0));
+    if (shouldRenewTimer) {
+      bubbleRemaining = current.autoHideMs || 6000;
       clearTimeout(bubbleTimer);
       bubbleDeadline = 0;
+    }
+    const bubblePreset = getBubbleSizePreset();
+    const minBubbleWidth =
+      (expandedBubble ? bubblePreset.expandedWidth : bubblePreset.width) + 8;
+    if ((parseFloat(root.style.width) || 0) < minBubbleWidth) {
+      root.style.width = `${minBubbleWidth}px`;
     }
     $("bubble-expand").textContent = expandedBubble
       ? t("widget.bubble.collapse")
       : t("widget.viewSummary");
     $("bubble-expand").setAttribute("aria-expanded", String(expandedBubble));
-    $("bubble-expand").hidden =
-      !["completed", "summary-error"].includes(current.state) ||
-      current.text.length < 50;
     $("bubble").dataset.state = current.state;
     $("bubble-state").textContent =
-      labels[current.state] || t("widget.bubble.idle");
+      (!current.task && current.state === "completed"
+        ? t("widget.state.completed")
+        : labels[current.state]) || t("widget.bubble.idle");
     $("bubble-title").textContent = current.title;
-    $("bubble-title").hidden = current.state === "working";
-    $("bubble-text").textContent = current.text;
-    $("bubble-text").hidden = !current.text;
-    if (newMessage) startBubbleTimer();
+    $("bubble-title").hidden = !current.title;
+    const bubbleText = $("bubble-text");
+    bubbleText.hidden = !current.text;
+    if (current.text) {
+      if (md?.renderMarkdown) {
+        bubbleText.replaceChildren(
+          md.renderMarkdown(current.text, { copyLabel: t("widget.md.copy") }),
+        );
+      } else {
+        bubbleText.textContent = current.text;
+      }
+    } else {
+      bubbleText.replaceChildren();
+    }
+    syncBubbleOverflow(current);
+    if (shouldRenewTimer) startBubbleTimer();
     scheduleWindowFit();
   }
+
   let moveAt = -Infinity;
   let direction = 0;
   let gesture = 3;
@@ -494,7 +1078,6 @@
     if ((x !== lastX || window.screenY !== lastY) && now > fitSettlesAt)
       fitAnchor = null;
     lastY = window.screenY;
-    // Native drag regions don't deliver DOM pointer movement.
     if (x !== lastX) {
       direction = x > lastX ? 1 : 2;
       moveAt = now;
@@ -506,7 +1089,9 @@
         ? 6
         : state === "error"
           ? 5
-          : state === "completed" || state === "summarizing"
+          : state === "completed" ||
+              state === "summarizing" ||
+              state === "summary-error"
             ? 8
             : state === "working"
               ? 7
@@ -526,7 +1111,6 @@
       : Math.floor((now - stateAt) / 135) % frames[row];
     root.dataset.state = states[row];
     sprite.style.backgroundPosition = `${(frame / 7) * 100}% ${(row / (atlasRows - 1)) * 100}%`;
-    sprite.style.transform = fallback.style.transform = `scale(${scale})`;
   }
 
   function showPanel(show) {
@@ -534,41 +1118,411 @@
     panel.hidden = !show;
     root.classList.toggle("panel-open", show);
     petTarget.setAttribute("aria-expanded", String(show));
+    if (show) {
+      bubbleOpen = false;
+      expandedBubble = false;
+      $("bubble").classList.remove("expanded");
+      $("bubble").hidden = true;
+      stopBubbleTimer();
+      for (const [localId, msg] of messages.entries()) {
+        if (msg.autoHideMs > 0) messages.delete(localId);
+      }
+      root.style.width = `${Math.max(parseFloat(root.style.width) || 0, settings.width + 8)}px`;
+      render();
+      refresh();
+    }
     scheduleWindowFit();
-    if (show) refresh();
     if (opening) $("close-activity").focus({ preventScroll: true });
     if (!show) {
-      showSettings(false);
+      clearPanelNotice();
+      if (viewMode === "settings") setView(returnViewFromSettings);
+      resetHidePetConfirm();
       petTarget.focus({ preventScroll: true });
     }
   }
 
-  const taskIdentity = (task) => task.key || `${task.id}:${task.turnId || ""}`;
-  function choose(task, force = false) {
+  function taskHistoryStateKey(task) {
+    return JSON.stringify([
+      task.state,
+      task.turnId || "",
+      task.key || "",
+      task.progress || "",
+      task.lastActiveAt || 0,
+    ]);
+  }
+
+  async function loadHistory(sessionId, stateKey, force = false) {
+    if (!sessionId || !bridge?.invoke) return;
+    const existing = historyStore.get(sessionId);
+    const age = existing ? performance.now() - existing.fetchedAt : Infinity;
+    if (
+      !force &&
+      existing &&
+      (existing.status === "loading" ||
+        (existing.stateKey === stateKey && age < 2500))
+    )
+      return;
+    const seq = (historySeq.get(sessionId) || 0) + 1;
+    historySeq.set(sessionId, seq);
+    if (!existing) {
+      historyStore.set(sessionId, {
+        status: "loading",
+        rounds: [],
+        fetchedAt: performance.now(),
+        stateKey,
+      });
+      render();
+    } else {
+      existing.fetchedAt = performance.now();
+      existing.stateKey = stateKey;
+    }
+    try {
+      const response = await bridge.invoke("pet.widget.history", {
+        sessionId,
+        rounds: HISTORY_ROUNDS,
+      });
+      if (disposed || historySeq.get(sessionId) !== seq) return;
+      historyStore.set(sessionId, {
+        status: response?.available ? "ready" : "error",
+        rounds: Array.isArray(response?.rounds) ? response.rounds : [],
+        reason: response?.reason || "error",
+        fetchedAt: performance.now(),
+        stateKey,
+      });
+      render();
+    } catch {
+      if (disposed || historySeq.get(sessionId) !== seq) return;
+      historyStore.set(sessionId, {
+        status: "error",
+        rounds: [],
+        reason: "error",
+        fetchedAt: performance.now(),
+        stateKey,
+      });
+      render();
+    }
+  }
+
+  function openTaskDetail(task) {
     if (!task) return;
-    const id = taskIdentity(task);
-    expandedTask = force || expandedTask !== id ? id : null;
-    if (selected !== task.id) {
-      selected = task.id;
-      input.value = drafts.get(selected) || "";
-      chatOpen = false;
+    const changed = activeTaskId !== task.id;
+    activeTaskId = task.id;
+    if (changed) {
+      scrolledHistoryIds.delete(task.id);
+      input.value = drafts.get(activeTaskId) || "";
     }
     showPanel(true);
-    showSettings(false);
-    renderKey = "";
-    render();
-    requestAnimationFrame(() =>
-      document
-        .querySelector(".task-detail")
-        ?.scrollIntoView({ block: "nearest" }),
-    );
+    setView("detail");
+    void loadHistory(task.id, taskHistoryStateKey(task), true);
   }
+
   function node(tag, className, text) {
     const element = document.createElement(tag);
     if (className) element.className = className;
     if (text !== undefined) element.textContent = text;
     return element;
   }
+
+  function formatRelativeTime(timestamp) {
+    if (
+      typeof timestamp !== "number" ||
+      !Number.isFinite(timestamp) ||
+      timestamp <= 0
+    )
+      return "";
+    const diffMs = Math.max(0, Date.now() - timestamp);
+    const minutes = Math.floor(diffMs / 60000);
+    if (minutes < 1) return t("widget.time.now");
+    if (minutes < 60) return t("widget.time.minutes", { count: minutes });
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return t("widget.time.hours", { count: hours });
+    const days = Math.floor(hours / 24);
+    if (days < 7) return t("widget.time.days", { count: days });
+    return new Date(timestamp).toLocaleDateString(window.petI18n.locale, {
+      month: "numeric",
+      day: "numeric",
+    });
+  }
+
+  function askDraftKey(sessionId, requestId) {
+    return `${sessionId}:${requestId}`;
+  }
+
+  function ensureAskDraft(sessionId, ask) {
+    const key = askDraftKey(sessionId, ask.requestId);
+    let draft = askDrafts.get(key);
+    if (!draft || draft.selections.length !== ask.questions.length) {
+      draft = {
+        selections: ask.questions.map(() => new Set()),
+        customTexts: ask.questions.map(() => ""),
+        submitting: false,
+      };
+      askDrafts.set(key, draft);
+    }
+    return draft;
+  }
+
+  function buildAskAnswers(ask, draft) {
+    return ask.questions.map((question, index) => {
+      const picked = [...(draft.selections[index] || [])];
+      const custom = String(draft.customTexts[index] || "").trim();
+      if (question.multiSelect) {
+        const combined = custom ? [...new Set([...picked, custom])] : picked;
+        return combined.length ? combined : null;
+      }
+      if (custom) return [custom];
+      if (picked.length) return [picked[0]];
+      return null;
+    });
+  }
+
+  function syncAskSlotUI(slot, ask, draft) {
+    if (!slot || !ask || !draft) return;
+    slot.querySelectorAll(".ask-option").forEach((btn) => {
+      const qIndex = Number(btn.dataset.qIndex);
+      const label = btn.dataset.optLabel || "";
+      const selected = Boolean(draft.selections[qIndex]?.has(label));
+      btn.classList.toggle("selected", selected);
+      btn.setAttribute("aria-pressed", String(selected));
+      btn.disabled = draft.submitting;
+    });
+    slot.querySelectorAll(".ask-other-input").forEach((inputEl) => {
+      const qIndex = Number(inputEl.dataset.qIndex);
+      if (document.activeElement !== inputEl) {
+        inputEl.value = draft.customTexts[qIndex] || "";
+      }
+      inputEl.disabled = draft.submitting;
+    });
+    const answers = buildAskAnswers(ask, draft);
+    const hasAnswer = answers.some((item) => Array.isArray(item) && item.length > 0);
+    const submitBtn = slot.querySelector("[data-ask-submit]");
+    if (submitBtn) {
+      submitBtn.disabled = draft.submitting || !hasAnswer;
+      submitBtn.textContent = draft.submitting
+        ? t("widget.ask.submitting")
+        : t("widget.ask.submit");
+    }
+    const skipBtn = slot.querySelector("[data-ask-skip]");
+    if (skipBtn) skipBtn.disabled = draft.submitting;
+  }
+
+  function renderAskSlot(target) {
+    const slot = $("task-ask-slot");
+    // Drop drafts for asks that are no longer pending on any session.
+    const activeKeys = new Set();
+    for (const task of data.tasks) {
+      for (const ask of task.pendingAsks || []) {
+        activeKeys.add(askDraftKey(task.id, ask.requestId));
+      }
+    }
+    for (const key of askDrafts.keys()) {
+      if (!activeKeys.has(key)) askDrafts.delete(key);
+    }
+    const activeAsk =
+      viewMode === "detail" && target?.pendingAsks?.length
+        ? target.pendingAsks[0]
+        : null;
+    if (!activeAsk) {
+      if (!slot.hidden || askRenderKey) {
+        slot.hidden = true;
+        slot.replaceChildren();
+        askRenderKey = "";
+      }
+      return;
+    }
+    const nextAskKey = JSON.stringify([
+      target.id,
+      activeAsk,
+      window.petI18n.locale,
+    ]);
+    const draft = ensureAskDraft(target.id, activeAsk);
+    slot.hidden = false;
+    if (nextAskKey === askRenderKey) {
+      syncAskSlotUI(slot, activeAsk, draft);
+      return;
+    }
+    askRenderKey = nextAskKey;
+    slot.dataset.sessionId = target.id;
+    slot.dataset.requestId = activeAsk.requestId;
+
+    const card = node("div", "ask-card");
+    const head = node("div", "ask-head");
+    head.append(node("span", "ask-badge", t("widget.ask.badge")));
+    if (activeAsk.questions.length > 1) {
+      head.append(
+        node(
+          "span",
+          "ask-count",
+          t("widget.ask.count", { count: activeAsk.questions.length }),
+        ),
+      );
+    }
+    card.append(head);
+
+    const questionsWrap = node("div", "ask-questions-scroll");
+    activeAsk.questions.forEach((question, qIndex) => {
+      const block = node("div", "ask-question-block");
+      const titleRow = node("p", "ask-question-title");
+      const prefix =
+        activeAsk.questions.length > 1 ? `${qIndex + 1}. ` : "";
+      titleRow.append(node("span", "", `${prefix}${question.question}`));
+      titleRow.append(
+        node(
+          "span",
+          "ask-mode-tag",
+          question.multiSelect ? t("widget.ask.multi") : t("widget.ask.single"),
+        ),
+      );
+      block.append(titleRow);
+
+      const optionsWrap = node("div", "ask-options");
+      for (const opt of question.options) {
+        const btn = node("button", "ask-option");
+        btn.type = "button";
+        btn.dataset.qIndex = String(qIndex);
+        btn.dataset.optLabel = opt.label;
+        btn.dataset.multi = String(Boolean(question.multiSelect));
+        btn.setAttribute("aria-pressed", "false");
+        const indicator = node("span", "ask-indicator", "✓");
+        indicator.setAttribute("aria-hidden", "true");
+        const body = node("span", "ask-option-body");
+        body.append(node("span", "ask-option-label", opt.label));
+        if (opt.description) {
+          body.append(node("span", "ask-option-desc", opt.description));
+        }
+        btn.append(indicator, body);
+        optionsWrap.append(btn);
+      }
+      block.append(optionsWrap);
+
+      const otherInput = document.createElement("input");
+      otherInput.type = "text";
+      otherInput.className = "ask-other-input";
+      otherInput.maxLength = 1000;
+      otherInput.autocomplete = "off";
+      otherInput.dataset.qIndex = String(qIndex);
+      otherInput.placeholder = t("widget.ask.otherPlaceholder");
+      otherInput.value = draft.customTexts[qIndex] || "";
+      block.append(otherInput);
+
+      questionsWrap.append(block);
+    });
+    card.append(questionsWrap);
+
+    const actions = node("div", "ask-actions");
+    const skipBtn = node("button", "quiet-button", t("widget.ask.skip"));
+    skipBtn.type = "button";
+    skipBtn.dataset.askSkip = activeAsk.requestId;
+    const submitBtn = node("button", "primary-button", t("widget.ask.submit"));
+    submitBtn.type = "button";
+    submitBtn.dataset.askSubmit = activeAsk.requestId;
+    actions.append(skipBtn, submitBtn);
+    card.append(actions);
+
+    slot.replaceChildren(card);
+    syncAskSlotUI(slot, activeAsk, draft);
+  }
+
+  function renderHistoryInto(container, task) {
+    const entry = historyStore.get(task.id);
+    if (!entry || entry.status === "loading") {
+      container.append(node("p", "history-status", t("widget.history.loading")));
+      return;
+    }
+    if (entry.status === "error") {
+      container.append(
+        node(
+          "p",
+          "history-status",
+          entry.reason === "permission"
+            ? t("widget.history.permission")
+            : t("widget.history.error"),
+        ),
+      );
+      return;
+    }
+    if (!entry.rounds.length) {
+      container.append(node("p", "history-status", t("widget.history.empty")));
+      return;
+    }
+    container.append(
+      node(
+        "h3",
+        "",
+        t("widget.history.heading", { count: entry.rounds.length }),
+      ),
+    );
+    const historyList = node("div", "history-list");
+    historyList.dataset.historyFor = task.id;
+    for (const turn of entry.rounds) {
+      const turnEl = node("div", "history-turn");
+      for (const msg of turn.messages) {
+        const msgEl = node("div", "history-msg");
+        msgEl.dataset.role = msg.role;
+        if (msg.isError) msgEl.classList.add("is-error");
+        const head = node("div", "history-msg-head");
+        head.append(
+          node(
+            "span",
+            "history-role",
+            msg.role === "user"
+              ? t("widget.history.role.user")
+              : t("widget.history.role.assistant"),
+          ),
+        );
+        if (msg.at) {
+          head.append(
+            node(
+              "time",
+              "",
+              new Date(msg.at).toLocaleTimeString(window.petI18n.locale, {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            ),
+          );
+        }
+        if (msg.status === "streaming") {
+          head.append(
+            node("span", "history-streaming", t("widget.history.streaming")),
+          );
+        }
+        const msgKey = `${task.id}:${msg.id}`;
+        const isLong =
+          msg.content.length > LONG_MESSAGE_CHARS ||
+          msg.content.split("\n").length > 6;
+        const isOpen = expandedMessages.has(msgKey);
+        const bodyWrap = node(
+          "div",
+          isLong && !isOpen
+            ? "md-body history-msg-body clamped"
+            : "md-body history-msg-body",
+        );
+        if (md?.renderMarkdown) {
+          bodyWrap.append(
+            md.renderMarkdown(msg.content, { copyLabel: t("widget.md.copy") }),
+          );
+        } else {
+          bodyWrap.textContent = msg.content;
+        }
+        msgEl.append(head, bodyWrap);
+        if (isLong) {
+          const toggle = node(
+            "button",
+            "history-toggle",
+            isOpen ? t("widget.history.less") : t("widget.history.more"),
+          );
+          toggle.type = "button";
+          toggle.dataset.toggleMessage = msgKey;
+          msgEl.append(toggle);
+        }
+        turnEl.append(msgEl);
+      }
+      historyList.append(turnEl);
+    }
+    container.append(historyList);
+  }
+
   function render() {
     if (drag || panelResize) return;
     spotlight =
@@ -581,51 +1535,98 @@
       gesture = 4;
       gestureUntil = performance.now() + 720;
     }
+    visible = data.tasks.slice(0, settings.maxTasks);
+    let target =
+      visible.find((task) => task.id === activeTaskId) ||
+      data.tasks.find((task) => task.id === activeTaskId) ||
+      null;
+    if (viewMode === "detail" && !target) {
+      if (visible.length) {
+        target = visible[0];
+        activeTaskId = target.id;
+        input.value = drafts.get(activeTaskId) || "";
+      } else {
+        activeTaskId = null;
+        viewMode = "list";
+        panel.dataset.view = "list";
+      }
+    }
+
+    // Update header & view visibility
+    panel.dataset.view = viewMode;
+    $("display-settings").hidden = viewMode !== "settings";
+    $("task-list").hidden = viewMode !== "list";
+    $("task-detail-view").hidden = viewMode !== "detail";
+    $("task-nav").hidden = viewMode !== "detail" || visible.length <= 1;
+    $("nav-back").hidden = viewMode === "list";
+    $("activity-mark").hidden = viewMode !== "list";
+    const headerDot = $("detail-header-dot");
+    if (viewMode === "detail" && target) {
+      headerDot.hidden = target.state === "idle";
+      headerDot.dataset.state = target.state;
+      $("header-title").textContent = target.title;
+      $("header-title").title = target.title;
+    } else if (viewMode === "settings") {
+      headerDot.hidden = true;
+      $("header-title").textContent = t("widget.settings.title");
+      $("header-title").title = "";
+    } else {
+      headerDot.hidden = true;
+      $("header-title").textContent = t("widget.title");
+      $("header-title").title = "";
+    }
+
     $("activity-count").textContent =
       data.count === null
         ? t("widget.count.incomplete")
-        : t("widget.count.running", { count: data.count });
+        : data.count > 0
+          ? t("widget.count.running", { count: data.count })
+          : t("widget.count.shown", { count: visible.length });
     $("activity-count").dataset.active = String(data.count > 0);
     renderBubbles();
-    const activeIds = new Set(
-      data.tasks
-        .filter(
-          (task) => task.key || ["working", "waiting"].includes(task.state),
-        )
-        .map((task) => task.id),
-    );
-    visible = data.tasks.filter(
-      (task) =>
-        task.key ||
-        ["working", "waiting"].includes(task.state) ||
-        !activeIds.has(task.id),
-    );
-    for (const task of visible)
-      if (!taskOrder.has(taskIdentity(task)))
-        taskOrder.set(taskIdentity(task), orderCounter++);
-    for (const key of taskOrder.keys())
-      if (!visible.some((task) => taskIdentity(task) === key))
-        taskOrder.delete(key);
-    const target = visible.find((task) => taskIdentity(task) === expandedTask);
-    $("quick-chat").hidden = !target || !chatOpen;
-    $("task-hint").hidden = true;
+    renderAskSlot(target);
+
+    if (viewMode === "detail" && target && !panel.hidden) {
+      const stateKey = taskHistoryStateKey(target);
+      const cachedHistory = historyStore.get(target.id);
+      if (
+        !cachedHistory ||
+        cachedHistory.stateKey !== stateKey ||
+        (target.state === "working" &&
+          performance.now() - cachedHistory.fetchedAt >= 1800)
+      ) {
+        void loadHistory(target.id, stateKey, false);
+      }
+    }
+
     if (target) {
+      const busy = ["working", "waiting"].includes(target.state);
       $("chat-target").textContent = t("widget.chat.target", {
         title: target.title,
       });
       input.setAttribute("aria-label", $("chat-target").textContent);
+      input.placeholder = busy
+        ? t("widget.chat.busyPlaceholder")
+        : t("widget.chat.placeholder");
       $("chat-send").disabled =
-        inFlight ||
-        !input.value.trim() ||
-        !data.available ||
-        ["working", "waiting"].includes(target.state);
+        inFlight || !input.value.trim() || !data.available || busy;
     }
+
+    const activeHistory = target ? historyStore.get(target.id) : null;
     const nextKey = JSON.stringify([
+      viewMode,
       visible,
-      expandedTask,
+      activeTaskId,
+      activeHistory
+        ? [
+            activeHistory.status,
+            activeHistory.reason || "",
+            activeHistory.rounds,
+          ]
+        : null,
+      [...expandedMessages],
       data.available,
-      [...groupOpen],
-      chatOpen,
+      settings.maxTasks,
       window.petI18n.locale,
     ]);
     if (nextKey === renderKey) return;
@@ -633,168 +1634,208 @@
     if (
       selection &&
       !selection.isCollapsed &&
-      $("task-list").contains(selection.anchorNode)
+      ($("task-list").contains(selection.anchorNode) ||
+        $("task-context").contains(selection.anchorNode))
     )
       return;
     renderKey = nextKey;
-    const list = $("task-list");
-    const scroll = list.scrollTop;
-    const focused = document.activeElement?.dataset.taskIdentity;
-    const editing =
-      document.activeElement === input
-        ? [input.selectionStart, input.selectionEnd]
-        : null;
-    const form = $("quick-chat");
-    // Keep the input node (and drafts/caret) while rebuilding only changed task content.
-    panel.append(form);
-    list.replaceChildren();
-    if (!visible.length) {
-      const empty = node("div", "task-empty");
-      empty.append(
-        node(
-          "strong",
-          "",
-          data.available ? t("widget.empty.tasks") : t("widget.empty.sessions"),
-        ),
-        node(
-          "span",
-          "",
-          data.available
-            ? t("widget.empty.start")
-            : t("widget.empty.permission"),
-        ),
-      );
-      list.append(empty);
-    }
-    const groupFor = (task) =>
-      ["waiting", "error", "summary-error"].includes(task.state)
-        ? "attention"
-        : ["working", "summarizing"].includes(task.state)
-          ? "running"
-          : task.key
-            ? "recent"
-            : "other";
-    for (const group of ["attention", "running", "recent", "other"]) {
-      const tasks = visible
-        .filter((task) => groupFor(task) === group)
-        .sort(
-          (a, b) =>
-            taskOrder.get(taskIdentity(a)) - taskOrder.get(taskIdentity(b)),
-        );
-      if (!tasks.length) continue;
-      const section = node("section", "task-group");
-      section.dataset.group = group;
-      const isOpen =
-        groupOpen.get(group) ?? ["attention", "running"].includes(group);
-      const opened =
-        isOpen || tasks.some((task) => taskIdentity(task) === expandedTask);
-      const heading = node(
-        "button",
-        "group-heading",
-        `${opened ? "⌄" : "›"}  ${t("widget.group." + group)} · ${tasks.length}`,
-      );
-      heading.type = "button";
-      heading.dataset.groupToggle = group;
-      heading.setAttribute("aria-expanded", String(opened));
-      section.append(heading);
-      if (opened)
-        for (const task of tasks) {
-          const id = taskIdentity(task),
-            isExpanded = id === expandedTask;
-          const item = node("article", "task");
-          item.dataset.state = task.state;
-          const button = node("button", "task-button");
-          button.type = "button";
-          button.dataset.task = visible.indexOf(task);
-          button.dataset.taskIdentity = id;
-          button.setAttribute("aria-expanded", String(isExpanded));
-          const title = node("span", "task-title", task.title);
-          const description = node(
+
+    if (viewMode === "list") {
+      const list = $("task-list");
+      const scroll = list.scrollTop;
+      list.replaceChildren();
+      if (!visible.length) {
+        const empty = node("div", "task-empty");
+        empty.append(
+          node(
+            "strong",
+            "",
+            data.available ? t("widget.empty.tasks") : t("widget.empty.sessions"),
+          ),
+          node(
             "span",
-            "task-progress",
-            taskMessage(task).text || labels[task.state],
+            "",
+            data.available
+              ? t("widget.empty.start")
+              : t("widget.empty.permission"),
+          ),
+        );
+        list.append(empty);
+      }
+      for (let index = 0; index < visible.length; index++) {
+        const task = visible[index];
+        const item = node("article", "task");
+        item.dataset.state = task.state;
+        const button = node("button", "task-button");
+        button.type = "button";
+        button.dataset.task = String(index);
+        button.dataset.taskIdentity = task.id;
+        const head = node("div", "task-head");
+        const dot = node("span", "task-dot");
+        dot.setAttribute("aria-hidden", "true");
+        const title = node("span", "task-title", task.title);
+        head.append(dot, title);
+        if (task.lastActiveAt > 0) {
+          const timeEl = node(
+            "span",
+            "task-time",
+            formatRelativeTime(task.lastActiveAt),
           );
+          timeEl.dataset.activeAt = String(task.lastActiveAt);
+          head.append(timeEl);
+        }
+        button.append(head);
+        const previewText = taskMessage(task).text;
+        if (task.state !== "idle" && previewText) {
+          const progressEl = node("span", "task-progress");
+          if (md?.renderInlineMarkdown) {
+            progressEl.append(md.renderInlineMarkdown(previewText));
+          } else {
+            progressEl.textContent = previewText;
+          }
+          button.append(progressEl);
+        }
+        if (task.state !== "idle") {
           const meta = node("small", "task-meta", labels[task.state]);
           if (task.observedAt && task.state === "working") {
             const elapsed = node("span", "task-elapsed");
-            elapsed.dataset.since = task.observedAt;
+            elapsed.dataset.since = String(task.observedAt);
             meta.append(elapsed);
           }
-          button.append(title, description, meta);
-          item.append(button);
-          if (task.key) {
-            const dismiss = node("button", "result-dismiss", "×");
-            dismiss.type = "button";
-            dismiss.dataset.dismiss = task.key;
-            dismiss.setAttribute(
-              "aria-label",
-              t("widget.dismiss.task", { title: task.title }),
-            );
-            item.append(dismiss);
-          }
-          if (isExpanded) {
-            const detail = node("div", "task-detail");
-            if (task.steps?.length) {
-              detail.append(node("h3", "", t("widget.steps")));
-              const steps = node("ol", "step-list");
-              for (const step of task.steps) {
-                const row = node("li", "");
-                const time = node(
-                  "time",
-                  "",
-                  new Date(step.at).toLocaleTimeString(window.petI18n.locale, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }),
-                );
-                row.append(time, node("span", "", step.text));
-                steps.append(row);
-              }
-              detail.append(steps);
-            }
-            detail.append(
-              node(
-                "p",
-                "task-description",
-                taskMessage(task).text || labels[task.state],
-              ),
-            );
-            if (task.state === "working")
-              detail.append(
-                node("p", "progress-note", t("widget.progressNote")),
-              );
-            const actions = node("div", "task-actions");
-            const view = node(
-              "button",
-              "quiet-button",
-              t("widget.openSession"),
-            );
-            view.type = "button";
-            view.dataset.openSession = task.id;
-            const chat = node("button", "quiet-button", t("widget.continue"));
-            chat.type = "button";
-            chat.dataset.chat = task.id;
-            actions.append(view, chat);
-            detail.append(actions);
-            if (target && chatOpen) detail.append(form);
-            item.append(detail);
-          }
-          section.append(item);
+          button.append(meta);
         }
-      list.append(section);
+        item.append(button);
+        if (task.key) {
+          const dismiss = node(
+            "button",
+            "result-dismiss",
+            t("widget.bubble.dismiss"),
+          );
+          dismiss.type = "button";
+          dismiss.dataset.dismiss = task.key;
+          dismiss.setAttribute(
+            "aria-label",
+            t("widget.dismiss.task", { title: task.title }),
+          );
+          item.append(dismiss);
+        } else {
+          const chevron = node("span", "task-chevron", "›");
+          chevron.setAttribute("aria-hidden", "true");
+          item.append(chevron);
+        }
+        list.append(item);
+      }
+      list.scrollTop = scroll;
+    } else if (viewMode === "detail" && target) {
+      // Render top navigation pills
+      const nav = $("task-nav");
+      nav.replaceChildren(
+        ...visible.map((task) => {
+          const pill = node(
+            "button",
+            task.id === target.id ? "nav-pill active" : "nav-pill",
+          );
+          pill.type = "button";
+          pill.dataset.navTask = task.id;
+          pill.dataset.state = task.state;
+          pill.title = task.title;
+          pill.setAttribute("aria-current", task.id === target.id ? "page" : "false");
+          const pDot = node("span", "nav-pill-dot");
+          pDot.setAttribute("aria-hidden", "true");
+          const pLabel = node("span", "nav-pill-label", task.title);
+          pill.append(pDot, pLabel);
+          return pill;
+        }),
+      );
+      nav.querySelector(".nav-pill.active")?.scrollIntoView({
+        inline: "nearest",
+        block: "nearest",
+      });
+
+      // Render task context area
+      const ctx = $("task-context");
+      const prevScrollId = ctx.dataset.contextFor;
+      const prevScrollTop = ctx.scrollTop;
+      ctx.dataset.contextFor = target.id;
+      ctx.replaceChildren();
+      if (target.summary || target.summaryStatus) {
+        const callout = node("div", "summary-callout");
+        callout.dataset.state = target.state;
+        callout.append(
+          node("span", "summary-callout-label", t("widget.summary.label")),
+        );
+        const sumBody = node("div", "md-body");
+        const sumText = target.summary || target.summaryStatus;
+        if (md?.renderMarkdown) {
+          sumBody.append(
+            md.renderMarkdown(sumText, { copyLabel: t("widget.md.copy") }),
+          );
+        } else {
+          sumBody.textContent = sumText;
+        }
+        callout.append(sumBody);
+        ctx.append(callout);
+      }
+      if (target.state === "working" && target.steps?.length) {
+        ctx.append(node("h3", "", t("widget.steps")));
+        const steps = node("ol", "step-list");
+        for (const step of target.steps) {
+          const stepRow = node("li", "");
+          const time = node(
+            "time",
+            "",
+            new Date(step.at).toLocaleTimeString(window.petI18n.locale, {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          );
+          stepRow.append(time, node("span", "", step.text));
+          steps.append(stepRow);
+        }
+        ctx.append(steps);
+      }
+      renderHistoryInto(ctx, target);
+      if (target.state === "working") {
+        ctx.append(node("p", "progress-note", t("widget.progressNote")));
+      }
+
+      // Restore or auto-scroll to newest round
+      if (prevScrollId === target.id && scrolledHistoryIds.has(target.id)) {
+        ctx.scrollTop = prevScrollTop;
+      } else if (activeHistory?.status === "ready") {
+        ctx.scrollTop = ctx.scrollHeight;
+        scrolledHistoryIds.add(target.id);
+      }
+
+      // Render docked action buttons
+      const actions = $("detail-actions");
+      actions.replaceChildren();
+      const openBtn = node("button", "quiet-button", t("widget.openSession"));
+      openBtn.type = "button";
+      openBtn.dataset.openSession = target.id;
+      actions.append(openBtn);
+      if (target.key) {
+        const ackBtn = node("button", "quiet-button", t("widget.bubble.dismiss"));
+        ackBtn.type = "button";
+        ackBtn.dataset.dismiss = target.key;
+        actions.append(ackBtn);
+      }
+      const hideBtn = node(
+        "button",
+        "quiet-button hide-session-btn",
+        t("widget.hideSession"),
+      );
+      hideBtn.type = "button";
+      hideBtn.dataset.hideSession = target.id;
+      hideBtn.dataset.hideTitle = target.title;
+      hideBtn.title = t("widget.hideSession.title");
+      actions.append(hideBtn);
     }
+
     updateElapsed();
-    list.scrollTop = scroll;
-    if (focused)
-      [...list.querySelectorAll("[data-task-identity]")]
-        .find((el) => el.dataset.taskIdentity === focused)
-        ?.focus({ preventScroll: true });
-    if (editing && !form.hidden) {
-      input.focus({ preventScroll: true });
-      input.setSelectionRange(...editing);
-    }
     scheduleWindowFit();
   }
+
   let elapsedUpdatedAt = 0;
   function updateElapsed() {
     document.querySelectorAll("[data-since]").forEach((el) => {
@@ -808,8 +1849,12 @@
           ? t("widget.observedMinutes", { count: minutes })
           : t("widget.justStarted"));
     });
+    document.querySelectorAll("[data-active-at]").forEach((el) => {
+      el.textContent = formatRelativeTime(Number(el.dataset.activeAt));
+    });
     elapsedUpdatedAt = performance.now();
   }
+
   async function refresh() {
     if (disposed || polling || !bridge?.invoke) return;
     polling = true;
@@ -817,35 +1862,40 @@
       const result = await bridge.invoke("pet.widget.state");
       if (disposed) return;
       data = result.activity;
+      if (typeof result.summariesEnabled === "boolean") {
+        summariesEnabled = result.summariesEnabled;
+      }
       const previousScale = scale;
       scale = Number.isFinite(result.petScale)
         ? Math.min(1.25, Math.max(0.75, result.petScale))
         : 1;
       if (scale !== previousScale) {
-        root.style.setProperty(
-          "--pet-size",
-          `${Math.max(128, Math.ceil(122 * scale + 6))}px`,
-        );
-        scheduleWindowFit();
+        applyPetGeometry();
       }
       render();
       const id = result.pet?.id || null;
       if (petId !== id) {
         petId = id;
+        spriteBounds = null;
         sprite.hidden = true;
         fallback.hidden = false;
+        applyPetGeometry();
         if (id) {
           const image = await bridge
             .invoke("pet.widget.sprite", { id })
             .catch(() => null);
-          if (disposed) return;
+          if (disposed || petId !== id) return;
           if (image) {
             atlasRows = image.version === 2 ? 11 : 9;
-            sprite.style.backgroundImage = `url(data:image/webp;base64,${image.spritesheetBase64})`;
+            const dataUrl = `data:image/webp;base64,${image.spritesheetBase64}`;
+            spriteBounds = await measureSpriteBounds(dataUrl, atlasRows);
+            if (disposed || petId !== id) return;
+            sprite.style.backgroundImage = `url(${dataUrl})`;
             sprite.style.backgroundSize = `800% ${atlasRows * 100}%`;
             sprite.hidden = false;
             fallback.hidden = true;
             messages.delete("sprite");
+            applyPetGeometry();
           } else {
             petId = undefined;
             if (!messages.has("sprite"))
@@ -893,12 +1943,12 @@
       left: screenX,
       top: screenY,
       width: Math.max(
-        120,
-        Math.ceil(root.getBoundingClientRect().width * viewportZoom),
+        hostMinWidth,
+        outerWidth || Math.ceil(root.getBoundingClientRect().width * viewportZoom),
       ),
       height: Math.max(
-        120,
-        Math.ceil(root.getBoundingClientRect().height * viewportZoom),
+        hostMinHeight,
+        outerHeight || Math.ceil(root.getBoundingClientRect().height * viewportZoom),
       ),
       nextX: screenX,
       nextY: screenY,
@@ -928,8 +1978,6 @@
     dragFrame = 0;
     if (!drag || (drag.nextX === drag.lastX && drag.nextY === drag.lastY))
       return;
-    // On Windows fractional scaling, moveTo also rounds the native size up.
-    // Restore the starting dimensions in the same frame so errors cannot accumulate.
     window.moveTo(drag.nextX, drag.nextY);
     window.resizeTo(drag.width, drag.height);
     drag.lastX = drag.nextX;
@@ -941,27 +1989,29 @@
       (event?.pointerId !== undefined && event.pointerId !== drag.id)
     )
       return;
-    if (dragged && event?.type === "pointerup") {
+    const id = drag.id;
+    const moved = dragged;
+    if (moved && event?.type === "pointerup") {
       drag.nextX = Math.round(drag.left + event.screenX - drag.x);
       drag.nextY = Math.round(drag.top + event.screenY - drag.y);
     }
     cancelAnimationFrame(dragFrame);
-    moveDraggedWindow();
-    const id = drag.id;
-    const moved = dragged;
+    if (moved) moveDraggedWindow();
     const finalX = drag.lastX;
     const finalY = drag.lastY;
     drag = null;
-    const petBox = document.querySelector(".pet-stage").getBoundingClientRect();
-    fitAnchor = moved
-      ? {
-          petX: finalX + petBox.left * viewportZoom,
-          petY: finalY + petBox.top * viewportZoom,
-        }
-      : null;
-    fitSettlesAt = performance.now() + 180;
     if (petTarget.hasPointerCapture(id)) petTarget.releasePointerCapture(id);
     petTarget.classList.remove("dragging");
+    if (!moved) {
+      startBubbleTimer();
+      return;
+    }
+    const petBox = $("pet-stage").getBoundingClientRect();
+    fitAnchor = {
+      petX: finalX + petBox.left * viewportZoom,
+      petY: finalY + petBox.top * viewportZoom,
+    };
+    fitSettlesAt = performance.now() + 180;
     render();
     startBubbleTimer();
     scheduleWindowFit();
@@ -975,16 +2025,37 @@
     event.stopPropagation();
     showPanel(true);
   });
+
+  $("nav-back").addEventListener("click", () => {
+    if (viewMode === "settings") setView(returnViewFromSettings);
+    else setView("list");
+  });
   $("close-activity").addEventListener("click", () => showPanel(false));
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !panel.hidden) {
-      if (!$("display-settings").hidden) {
-        showSettings(false);
+      if (viewMode === "settings") {
+        setView(returnViewFromSettings);
         $("display-settings-toggle").focus();
-      } else showPanel(false);
+      } else if (viewMode === "detail") {
+        setView("list");
+      } else {
+        showPanel(false);
+      }
     }
   });
-  $("dismiss-widget").addEventListener("click", () =>
+
+  // Safe two-step pet hide inside Aa settings (eliminates accidental pet-hover close)
+  $("hide-pet-button").addEventListener("click", () => {
+    if (!hidePetConfirming) {
+      hidePetConfirming = true;
+      const btn = $("hide-pet-button");
+      btn.classList.add("confirming");
+      btn.textContent = t("widget.hidePet.confirm");
+      clearTimeout(hidePetConfirmTimer);
+      hidePetConfirmTimer = setTimeout(resetHidePetConfirm, 4000);
+      return;
+    }
+    resetHidePetConfirm();
     bridge
       ?.invoke("ui.closePanel")
       .catch(() =>
@@ -994,17 +2065,58 @@
           t("widget.close.error.text"),
           "error",
         ),
-      ),
-  );
+      );
+  });
+
+  $("restore-all-hidden").addEventListener("click", async () => {
+    try {
+      const res = await bridge.invoke("pet.widget.clearHiddenSessions");
+      hiddenItems = res?.items || [];
+      renderHiddenSessions();
+      refresh();
+    } catch {
+      say("hidden", t("widget.hidden.error"), "", "error");
+    }
+  });
+
+  $("hidden-sessions-list").addEventListener("click", async (event) => {
+    const btn = event.target.closest("[data-unhide-session]");
+    if (!btn) return;
+    try {
+      const res = await bridge.invoke("pet.widget.unhideSession", {
+        sessionId: btn.dataset.unhideSession,
+      });
+      hiddenItems = res?.items || [];
+      renderHiddenSessions();
+      refresh();
+    } catch {
+      say("hidden", t("widget.hidden.error"), "", "error");
+    }
+  });
+
   root.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     event.stopPropagation();
     const task = event.target.closest("[data-task]");
-    if (task) choose(visible[task.dataset.task]);
+    if (task) openTaskDetail(visible[task.dataset.task]);
   });
+
   async function dismissResult(key) {
+    if (!key) return;
+    data.tasks = data.tasks.map((task) => {
+      if (task.key !== key) return task;
+      const {
+        key: _k,
+        summary: _s,
+        summaryStatus: _ss,
+        settledAt: _sa,
+        ...rest
+      } = task;
+      return { ...rest, state: "idle" };
+    });
+    render();
     const result = await bridge
-      .invoke("pet.widget.dismissResult", { key })
+      ?.invoke("pet.widget.dismissResult", { key })
       .catch(() => null);
     if (!result?.dismissed) {
       say(
@@ -1013,12 +2125,12 @@
         t("widget.dismiss.error.text"),
         "error",
       );
+      refresh();
       return;
     }
-    data.tasks = data.tasks.filter((task) => task.key !== key);
-    render();
     refresh();
   }
+
   $("bubble-dismiss").addEventListener("click", dismissBubble);
   $("bubble-close").addEventListener("click", dismissBubble);
   $("bubble").addEventListener("pointerenter", stopBubbleTimer);
@@ -1031,41 +2143,222 @@
   $("bubble-task").addEventListener("click", () => {
     const item = bubbleItems.find((item) => item.id === bubbleId);
     if (item?.task) {
-      dismissBubble();
-      choose(item.task, true);
+      hideBubbleOnly();
+      openTaskDetail(item.task);
     }
   });
   $("bubble-expand").addEventListener("click", () => {
     expandedBubble = !expandedBubble;
     $("bubble").classList.toggle("expanded", expandedBubble);
+    if (expandedBubble) {
+      const bubblePreset = getBubbleSizePreset();
+      root.style.width = `${Math.max(parseFloat(root.style.width) || 0, bubblePreset.expandedWidth + 8)}px`;
+    }
     $("bubble-expand").textContent = expandedBubble
       ? t("widget.bubble.collapse")
       : t("widget.viewSummary");
     $("bubble-expand").setAttribute("aria-expanded", String(expandedBubble));
-    stopBubbleTimer();
+    const current = bubbleItems.find((item) => item.id === bubbleId);
+    if (current) syncBubbleOverflow(current);
+    if (expandedBubble) {
+      stopBubbleTimer();
+    } else if (current && (current.state === "working" || current.autoHideMs > 0)) {
+      bubbleRemaining = current.autoHideMs || 6000;
+      startBubbleTimer();
+    }
     scheduleWindowFit();
   });
+
+  // Navigation bar clicks
+  $("task-nav").addEventListener("click", (event) => {
+    const pill = event.target.closest("[data-nav-task]");
+    if (!pill) return;
+    const task = visible.find((item) => item.id === pill.dataset.navTask);
+    if (task) openTaskDetail(task);
+  });
+
+  // List clicks -> Jump to detail view
   $("task-list").addEventListener("click", async (event) => {
-    const group = event.target.closest("[data-group-toggle]");
-    if (group) {
-      groupOpen.set(
-        group.dataset.groupToggle,
-        group.getAttribute("aria-expanded") !== "true",
-      );
-      if (group.getAttribute("aria-expanded") === "true") expandedTask = null;
-      render();
-      return;
-    }
     const dismiss = event.target.closest("[data-dismiss]");
     if (dismiss) {
       await dismissResult(dismiss.dataset.dismiss);
       return;
     }
-    const chat = event.target.closest("[data-chat]");
-    if (chat) {
-      chatOpen = !chatOpen;
+    const task = event.target.closest("[data-task]");
+    if (task) openTaskDetail(visible[task.dataset.task]);
+  });
+
+  // Shared Markdown link & code-copy delegation (works in both detail context and bubble)
+  async function handleMarkdownClick(event) {
+    const copyBtn = event.target.closest("[data-copy-code]");
+    if (copyBtn) {
+      const code = copyBtn.dataset.copyCode || "";
+      let copied = false;
+      try {
+        if (bridge?.invoke) {
+          await bridge.invoke("clipboard.writeText", code);
+          copied = true;
+        }
+      } catch {
+        /* fallback to navigator clipboard */
+      }
+      if (!copied) {
+        try {
+          await navigator.clipboard?.writeText(code);
+          copied = true;
+        } catch {
+          /* ignore */
+        }
+      }
+      if (copied) {
+        copyBtn.textContent = t("widget.md.copied");
+        setTimeout(() => {
+          copyBtn.textContent = t("widget.md.copy");
+        }, 1400);
+      }
+      return true;
+    }
+    const link = event.target.closest("[data-external-url]");
+    if (link) {
+      event.preventDefault();
+      const url = link.dataset.externalUrl;
+      if (url && bridge?.invoke) {
+        bridge.invoke("shell.openExternal", { url }).catch(() => {});
+      }
+      return true;
+    }
+    return false;
+  }
+
+  $("bubble-content").addEventListener("click", (event) => {
+    void handleMarkdownClick(event);
+  });
+
+  $("task-ask-slot").addEventListener("click", async (event) => {
+    const slot = $("task-ask-slot");
+    const sessionId = slot.dataset.sessionId;
+    const requestId = slot.dataset.requestId;
+    const task = data.tasks.find((item) => item.id === sessionId);
+    const ask = task?.pendingAsks?.find((item) => item.requestId === requestId);
+    if (!task || !ask) return;
+    const draft = ensureAskDraft(sessionId, ask);
+    if (draft.submitting) return;
+
+    const optionBtn = event.target.closest(".ask-option");
+    if (optionBtn) {
+      const qIndex = Number(optionBtn.dataset.qIndex);
+      const label = optionBtn.dataset.optLabel || "";
+      const question = ask.questions[qIndex];
+      if (!question) return;
+      const set = draft.selections[qIndex];
+      if (question.multiSelect) {
+        if (set.has(label)) set.delete(label);
+        else set.add(label);
+      } else {
+        const wasSelected = set.has(label);
+        set.clear();
+        if (!wasSelected) {
+          set.add(label);
+          draft.customTexts[qIndex] = "";
+          const otherInput = slot.querySelector(
+            `.ask-other-input[data-q-index="${qIndex}"]`,
+          );
+          if (otherInput) otherInput.value = "";
+        }
+      }
+      syncAskSlotUI(slot, ask, draft);
+      return;
+    }
+
+    const submitBtn = event.target.closest("[data-ask-submit]");
+    const skipBtn = event.target.closest("[data-ask-skip]");
+    if (!submitBtn && !skipBtn) return;
+
+    const isSkip = Boolean(skipBtn);
+    const answers = isSkip
+      ? ask.questions.map(() => null)
+      : buildAskAnswers(ask, draft);
+    if (!isSkip && !answers.some((item) => Array.isArray(item) && item.length > 0))
+      return;
+
+    draft.submitting = true;
+    syncAskSlotUI(slot, ask, draft);
+    const res = await bridge
+      ?.invoke("pet.widget.answerAsk", { sessionId, requestId, answers })
+      .catch(() => ({ status: "error" }));
+    if (disposed) return;
+
+    if (res?.status === "answered") {
+      askDrafts.delete(askDraftKey(sessionId, requestId));
+      // Optimistically remove the answered ask from local state so the card closes smoothly.
+      data.tasks = data.tasks.map((item) => {
+        if (item.id !== sessionId) return item;
+        const remaining = (item.pendingAsks || []).filter(
+          (entry) => entry.requestId !== requestId,
+        );
+        return {
+          ...item,
+          pendingAsks: remaining.length ? remaining : undefined,
+          ...(remaining.length ? {} : { state: "working", waitingKind: undefined }),
+        };
+      });
       render();
-      if (chatOpen) input.focus();
+      showPanelNotice(
+        isSkip ? t("widget.ask.skipped") : t("widget.ask.answered"),
+        "ok",
+        2600,
+      );
+      void refresh();
+    } else if (res?.status === "expired") {
+      askDrafts.delete(askDraftKey(sessionId, requestId));
+      showPanelNotice(t("widget.ask.expired"), "warn", 2800);
+      void refresh();
+    } else if (res?.status === "denied") {
+      draft.submitting = false;
+      syncAskSlotUI(slot, ask, draft);
+      showPanelNotice(t("widget.ask.denied"), "warn", 4200);
+    } else {
+      draft.submitting = false;
+      syncAskSlotUI(slot, ask, draft);
+      showPanelNotice(t("widget.ask.error"), "error", 3200);
+    }
+  });
+
+  $("task-ask-slot").addEventListener("input", (event) => {
+    const inputEl = event.target.closest(".ask-other-input");
+    if (!inputEl) return;
+    const slot = $("task-ask-slot");
+    const sessionId = slot.dataset.sessionId;
+    const requestId = slot.dataset.requestId;
+    const task = data.tasks.find((item) => item.id === sessionId);
+    const ask = task?.pendingAsks?.find((item) => item.requestId === requestId);
+    if (!task || !ask) return;
+    const draft = ensureAskDraft(sessionId, ask);
+    const qIndex = Number(inputEl.dataset.qIndex);
+    const question = ask.questions[qIndex];
+    if (!question) return;
+    draft.customTexts[qIndex] = inputEl.value;
+    if (!question.multiSelect && inputEl.value.trim()) {
+      draft.selections[qIndex].clear();
+    }
+    syncAskSlotUI(slot, ask, draft);
+  });
+
+  $("task-context").addEventListener("click", async (event) => {
+    if (await handleMarkdownClick(event)) return;
+    const toggleMsg = event.target.closest("[data-toggle-message]");
+    if (toggleMsg) {
+      const key = toggleMsg.dataset.toggleMessage;
+      if (expandedMessages.has(key)) expandedMessages.delete(key);
+      else expandedMessages.add(key);
+      render();
+    }
+  });
+
+  $("detail-actions").addEventListener("click", async (event) => {
+    const dismiss = event.target.closest("[data-dismiss]");
+    if (dismiss) {
+      await dismissResult(dismiss.dataset.dismiss);
       return;
     }
     const open = event.target.closest("[data-open-session]");
@@ -1079,17 +2372,43 @@
       }
       return;
     }
-    const task = event.target.closest("[data-task]");
-    if (task) choose(visible[task.dataset.task]);
+    const hide = event.target.closest("[data-hide-session]");
+    if (hide) {
+      const sessionId = hide.dataset.hideSession;
+      const title = hide.dataset.hideTitle || "";
+      try {
+        const res = await bridge.invoke("pet.widget.hideSession", {
+          sessionId,
+          title,
+        });
+        hiddenItems = res?.items || hiddenItems;
+        data.tasks = data.tasks.filter((item) => item.id !== sessionId);
+        activeTaskId = null;
+        setView("list");
+        say(
+          "hidden",
+          t("widget.hidden.done.title"),
+          t("widget.hidden.done.text"),
+          "completed",
+          true,
+          { autoHideMs: 2800 },
+        );
+        refresh();
+      } catch {
+        say("hidden", t("widget.hidden.error"), "", "error");
+      }
+    }
   });
+
   input.addEventListener("input", () => {
-    drafts.set(selected, input.value);
+    if (activeTaskId) drafts.set(activeTaskId, input.value);
     render();
   });
   $("quick-chat").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!selected || !input.value.trim() || inFlight || !data.available) return;
-    const sessionId = selected;
+    if (!activeTaskId || !input.value.trim() || inFlight || !data.available)
+      return;
+    const sessionId = activeTaskId;
     const text = input.value;
     inFlight = true;
     const targetName =
@@ -1108,7 +2427,9 @@
       .catch(() => null);
     if (result?.status === "sent") {
       if (drafts.get(sessionId) === text) drafts.delete(sessionId);
-      if (selected === sessionId && input.value === text) input.value = "";
+      if (activeTaskId === sessionId && input.value === text) input.value = "";
+      historyStore.delete(sessionId);
+      scrolledHistoryIds.delete(sessionId);
     }
     say(
       `send:${sessionId}`,
@@ -1123,13 +2444,16 @@
         : result?.status === "busy"
           ? "waiting"
           : "error",
+      true,
+      result?.status === "sent" ? { autoHideMs: 2200 } : {},
     );
     inFlight = false;
     render();
     refresh();
   });
+
   $("display-settings-toggle").addEventListener("click", () =>
-    showSettings($("display-settings").hidden),
+    setView(viewMode === "settings" ? returnViewFromSettings : "settings"),
   );
   $("display-settings").addEventListener("input", () => {
     if ($("display-settings").checkValidity())
@@ -1141,18 +2465,24 @@
     $("save-display-settings").disabled = $("reset-display-settings").disabled =
       true;
     try {
-      settings = await bridge.invoke("pet.widget.saveSettings", value);
+      settings = normalizeClientSettings(
+        await bridge.invoke("pet.widget.saveSettings", value),
+      );
       committedSettings = { ...settings };
       fillSettings();
+      render();
       say(
         "settings",
         t("widget.settings.done.title"),
         t("widget.settings.done.text", settings),
         "completed",
+        true,
+        { autoHideMs: 2800 },
       );
     } catch {
       settings = { ...committedSettings };
       fillSettings();
+      render();
       say(
         "settings",
         t("widget.settings.error.title"),
@@ -1184,12 +2514,9 @@
       anchor: {
         petX:
           screenX +
-          document.querySelector(".pet-stage").getBoundingClientRect().left *
-            viewportZoom,
+          $("pet-stage").getBoundingClientRect().left * viewportZoom,
         petY:
-          screenY +
-          document.querySelector(".pet-stage").getBoundingClientRect().top *
-            viewportZoom,
+          screenY + $("pet-stage").getBoundingClientRect().top * viewportZoom,
       },
       settings: { ...settings },
     };
@@ -1299,14 +2626,16 @@
     () => void saveSettings({ ...defaults }),
   );
   fillSettings();
+  applyPetGeometry();
   if (bridge?.invoke) {
     bridge
       .invoke("pet.widget.settings")
       .then((value) => {
         if (!disposed) {
-          settings = value;
-          committedSettings = { ...value };
+          settings = normalizeClientSettings(value);
+          committedSettings = { ...settings };
           fillSettings();
+          render();
         }
       })
       .catch(() =>
@@ -1321,7 +2650,24 @@
     say("bridge", t("widget.bridge.title"), t("widget.bridge.text"), "error");
   }
   const animation = setInterval(animate, 45);
-  const poll = setInterval(refresh, 1300);
+  let pollTimer = 0;
+  function nextPollDelay() {
+    const hasActive = data.tasks.some((task) =>
+      ["working", "waiting", "summarizing"].includes(task.state),
+    );
+    return hasActive ? 900 : 1800;
+  }
+  function schedulePoll() {
+    if (disposed) return;
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+      await refresh();
+      schedulePoll();
+    }, nextPollDelay());
+  }
+  const unsubTurnEnded = bridge?.on?.("session:turnEnded", () => {
+    void refresh();
+  });
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(scheduleWindowFit, 120);
@@ -1331,31 +2677,30 @@
     () => {
       disposed = true;
       clearInterval(animation);
-      clearInterval(poll);
+      clearTimeout(pollTimer);
+      unsubTurnEnded?.();
       cancelAnimationFrame(fitFrame);
       cancelAnimationFrame(dragFrame);
       clearTimeout(resizeTimer);
       clearTimeout(bubbleTimer);
+      clearTimeout(panelNoticeTimer);
       clearTimeout(keyboardResizeTimer);
+      clearTimeout(hidePetConfirmTimer);
     },
     { once: true },
   );
   animate();
-  refresh();
+  void refresh().finally(schedulePoll);
 
   window.addEventListener("pet-locale-changed", () => {
-    Object.assign(labels, {
-      waiting: t("widget.state.waiting"),
-      error: t("widget.state.error"),
-      completed: t("widget.state.completed"),
-      summarizing: t("widget.state.summarizing"),
-      "summary-error": t("widget.state.summaryError"),
-      working: t("widget.state.working"),
-      idle: t("widget.state.idle"),
-      unknown: t("widget.state.unknown"),
-    });
+    Object.assign(labels, buildLabels());
+    $("bubble-size-value").textContent = t(
+      `widget.bubble.size.${settings.bubbleSize}`,
+    );
     $("bubble-title").textContent = "";
     bubbleKey = "";
+    renderKey = "";
+    askRenderKey = "";
     render();
     if (bubbleOpen) renderBubbles();
   });

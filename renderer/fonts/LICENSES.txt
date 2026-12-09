@@ -1,0 +1,16 @@
+Bundled Open-Source Fonts (Offline Assets)
+
+1. Fusion Pixel Font 12px Proportional (zh_hans)
+   File: fusion-pixel-zh.woff2
+   Source: https://github.com/TakWolf/fusion-pixel-font (v2026.11.10)
+   License: SIL Open Font License 1.1 (OFL-1.1)
+
+2. ZCOOL KuaiLe Regular (站酷快乐体)
+   File: zcool-kuaile.ttf
+   Source: https://github.com/google/fonts/tree/main/ofl/zcoolkuaile
+   License: SIL Open Font License 1.1 (OFL-1.1)
+
+3. LXGW Marker Gothic Regular (霞鹜漫黑)
+   File: lxgw-marker-gothic.ttf
+   Source: https://github.com/lxgw/LxgwMarkerGothic (via google/fonts ofl/lxgwmarkergothic)
+   License: SIL Open Font License 1.1 (OFL-1.1)
