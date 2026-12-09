@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.pet-companion",
   "name": "Pixel Pet Companion",
-  "version": "2.5.6",
+  "version": "2.5.7",
   "description": "Browse community pixel pets and keep one in a floating companion window.",
   "author": "Local",
   "engines": {
@@ -25,7 +25,7 @@
     "creative",
     "productivity"
   ],
-  "changelog": "2.5.6: Fix floating pet window drifting on click or post-drag under PI-Desktop 120x120 / Windows minimum window size clamping (stop plain clicks from moving or refitting the window, align layout root with clamped minimum window dimensions while keeping tight pixel pet hitbox, and pin anchored edges cleanly).",
+  "changelog": "2.5.7: Remove visible focus outline/border around the floating pet across click, drag, panel toggle, and focus states; stop mouse actions from leaving sticky focus on the pet or panel close button.",
   "main": "main.js",
   "net": {
     "domains": [

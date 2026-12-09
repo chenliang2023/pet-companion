@@ -5,6 +5,8 @@ body {
   margin: 0;
   background: transparent;
   overflow: hidden;
+  border: 0;
+  outline: 0;
 }
 body {
   font: 15px/1.48 var(--font-body);
@@ -198,6 +200,11 @@ body {
   overflow: hidden;
   user-select: text;
   overflow-wrap: anywhere;
+  outline: 0;
+}
+.bubble-content:focus,
+.bubble-content:focus-visible {
+  outline: 0;
 }
 .bubble-content.is-clipped::after {
   content: "";
@@ -250,6 +257,8 @@ body {
   height: var(--pet-height);
   position: relative;
   flex: none;
+  border: 0;
+  outline: 0;
 }
 .pet-target {
   position: relative;
@@ -262,9 +271,19 @@ body {
   border-radius: 16px;
   background: transparent;
   overflow: visible;
+  outline: 0;
+  box-shadow: none;
   -webkit-app-region: no-drag;
   cursor: grab;
   touch-action: none;
+}
+.pet-target:focus,
+.pet-target:focus-visible,
+.pet-target:focus-within,
+.pet-target:active {
+  outline: 0;
+  border: 0;
+  box-shadow: none;
 }
 .pet-target.dragging {
   cursor: grabbing;

@@ -1113,7 +1113,8 @@
     sprite.style.backgroundPosition = `${(frame / 7) * 100}% ${(row / (atlasRows - 1)) * 100}%`;
   }
 
-  function showPanel(show) {
+  function showPanel(show, options = {}) {
+    const fromKeyboard = options.fromKeyboard === true;
     const opening = panel.hidden && show;
     panel.hidden = !show;
     root.classList.toggle("panel-open", show);
@@ -1132,12 +1133,16 @@
       refresh();
     }
     scheduleWindowFit();
-    if (opening) $("close-activity").focus({ preventScroll: true });
+    if (opening && fromKeyboard) $("close-activity").focus({ preventScroll: true });
     if (!show) {
       clearPanelNotice();
       if (viewMode === "settings") setView(returnViewFromSettings);
       resetHidePetConfirm();
-      petTarget.focus({ preventScroll: true });
+      if (fromKeyboard) {
+        petTarget.focus({ preventScroll: true });
+      } else if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
     }
   }
 
@@ -1927,14 +1932,16 @@
       return;
     }
     dragged = false;
-    if (event.detail === 0) showPanel(true);
+    if (event.detail === 0) showPanel(true, { fromKeyboard: true });
     else {
+      if (document.activeElement === petTarget) petTarget.blur();
       gesture = 3;
       gestureUntil = performance.now() + 650;
     }
   });
   petTarget.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
+    if (document.activeElement === petTarget) petTarget.blur();
     dragged = false;
     drag = {
       id: event.pointerId,
@@ -2023,14 +2030,17 @@
   petTarget.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    showPanel(true);
+    if (document.activeElement === petTarget) petTarget.blur();
+    showPanel(true, { fromKeyboard: false });
   });
 
   $("nav-back").addEventListener("click", () => {
     if (viewMode === "settings") setView(returnViewFromSettings);
     else setView("list");
   });
-  $("close-activity").addEventListener("click", () => showPanel(false));
+  $("close-activity").addEventListener("click", (event) =>
+    showPanel(false, { fromKeyboard: event.detail === 0 }),
+  );
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !panel.hidden) {
       if (viewMode === "settings") {
@@ -2039,7 +2049,7 @@
       } else if (viewMode === "detail") {
         setView("list");
       } else {
-        showPanel(false);
+        showPanel(false, { fromKeyboard: true });
       }
     }
   });
