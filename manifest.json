@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.pet-companion",
   "name": "Pixel Pet Companion",
-  "version": "2.5.7",
+  "version": "2.5.8",
   "description": "Browse community pixel pets and keep one in a floating companion window.",
   "author": "Local",
   "engines": {
@@ -25,7 +25,7 @@
     "creative",
     "productivity"
   ],
-  "changelog": "2.5.7: Remove visible focus outline/border around the floating pet across click, drag, panel toggle, and focus states; stop mouse actions from leaving sticky focus on the pet or panel close button.",
+  "changelog": "2.5.8: Harden stability across host IPC, polling, window geometry, memory, and focus shortcuts — add per-call host timeouts, stale-while-revalidate grace window, active pet metadata cache, AbortSignal/lingering cap for summary queue, Windows rename retries, async ZIP inflate, NaN/Infinity & hostMinWidth ratchet guards, drag resizeTo throttling, Ctrl+W/Alt+F4 close protection, and cropped local pet thumbnails.",
   "main": "main.js",
   "net": {
     "domains": [

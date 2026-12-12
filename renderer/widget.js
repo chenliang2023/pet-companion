@@ -106,8 +106,68 @@
   let renderKey = "";
   let askRenderKey = "";
   let petId;
+  let currentSpriteObjectUrl = null;
   let atlasRows = 9;
   let spriteBounds = null;
+
+  function revokeSpriteObjectUrl() {
+    if (currentSpriteObjectUrl) {
+      try {
+        URL.revokeObjectURL(currentSpriteObjectUrl);
+      } catch {
+        /* ignore */
+      }
+      currentSpriteObjectUrl = null;
+    }
+  }
+
+  function createSpriteUrl(base64) {
+    if (
+      typeof base64 === "string" &&
+      typeof atob === "function" &&
+      typeof Blob === "function" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function"
+    ) {
+      try {
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+        return { url, isObjectUrl: true };
+      } catch {
+        /* fall back to data URL */
+      }
+    }
+    return { url: `data:image/webp;base64,${base64}`, isObjectUrl: false };
+  }
+
+  function pruneClientCaches() {
+    if (historyStore.size > 20) {
+      const candidates = [...historyStore.entries()]
+        .filter(([id]) => id !== activeTaskId)
+        .sort((a, b) => (a[1]?.fetchedAt || 0) - (b[1]?.fetchedAt || 0));
+      while (historyStore.size > 16 && candidates.length) {
+        const [evictId] = candidates.shift();
+        historyStore.delete(evictId);
+        historySeq.delete(evictId);
+        scrolledHistoryIds.delete(evictId);
+      }
+    }
+    if (drafts.size > 50) {
+      for (const id of drafts.keys()) {
+        if (id === activeTaskId) continue;
+        drafts.delete(id);
+        if (drafts.size <= 32) break;
+      }
+    }
+    if (expandedMessages.size > 200) {
+      for (const key of expandedMessages) {
+        expandedMessages.delete(key);
+        if (expandedMessages.size <= 120) break;
+      }
+    }
+  }
   let scale = 1;
   let row = 0;
   let frame = 0;
@@ -364,35 +424,61 @@
   }
 
   function scheduleWindowFit() {
-    if (fitFrame) return;
+    if (fitFrame || disposed || document.hidden) return;
     fitFrame = requestAnimationFrame(() => {
       fitFrame = 0;
-      if (drag || disposed) return;
+      if (drag || disposed || document.hidden) return;
       const delay = fitSettlesAt - performance.now();
       if (delay > 0) {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(scheduleWindowFit, delay);
         return;
       }
-      const measuredZoom = window.outerWidth / window.innerWidth || 1;
-      if (Math.abs(measuredZoom - viewportZoom) > 0.04)
-        viewportZoom = Math.round(measuredZoom * 20) / 20;
-      const zoom = viewportZoom;
-      // Learn OS / Electron minimum window clamp (PI-Desktop defaults to 120x120, Win32 may clamp wider).
+      const rawZoom =
+        window.innerWidth > 20 && window.outerWidth > 20
+          ? window.outerWidth / window.innerWidth
+          : NaN;
+      if (
+        Number.isFinite(rawZoom) &&
+        rawZoom >= 0.5 &&
+        rawZoom <= 4 &&
+        Math.abs(rawZoom - viewportZoom) > 0.04
+      ) {
+        viewportZoom = Math.round(rawZoom * 20) / 20;
+      }
+      const zoom =
+        Number.isFinite(viewportZoom) && viewportZoom >= 0.5 && viewportZoom <= 4
+          ? viewportZoom
+          : 1;
+      // Learn OS / Electron minimum window clamp only from settled compact requests
+      // (capped at 200px so a lagged panel collapse can never ratchet hostMinWidth).
       if (lastRequestedSize) {
-        if (window.outerWidth > lastRequestedSize.width + 2) {
+        if (
+          lastRequestedSize.width <= 180 &&
+          window.outerWidth > lastRequestedSize.width + 2 &&
+          window.outerWidth <= 200
+        ) {
           hostMinWidth = Math.max(hostMinWidth, window.outerWidth);
         }
-        if (window.outerHeight > lastRequestedSize.height + 2) {
+        if (
+          lastRequestedSize.height <= 180 &&
+          window.outerHeight > lastRequestedSize.height + 2 &&
+          window.outerHeight <= 200
+        ) {
           hostMinHeight = Math.max(hostMinHeight, window.outerHeight);
         }
         lastRequestedSize = null;
       }
-      const availableWidth = (screen.availWidth || 1920) / zoom;
-      const availableHeight = (screen.availHeight || 1080) / zoom;
+      const availW = Number.isFinite(screen.availWidth) && screen.availWidth > 0 ? screen.availWidth : 1920;
+      const availH = Number.isFinite(screen.availHeight) && screen.availHeight > 0 ? screen.availHeight : 1080;
+      const availableWidth = availW / zoom;
+      const availableHeight = availH / zoom;
       const pet = $("pet-stage");
       const bubble = $("bubble");
       const petBox = pet.getBoundingClientRect();
+      if (!Number.isFinite(petBox.width) || !Number.isFinite(petBox.height) || petBox.width <= 0 || petBox.height <= 0) {
+        return;
+      }
       fitAnchor ||= {
         petX: screenX + petBox.left * zoom,
         petY: screenY + petBox.top * zoom,
@@ -460,13 +546,12 @@
         ),
       );
       root.style.height = `${height}px`;
-      const workLeft = screen.availLeft || 0,
-        workTop = screen.availTop || 0;
+      const workLeft = Number.isFinite(screen.availLeft) ? screen.availLeft : 0,
+        workTop = Number.isFinite(screen.availTop) ? screen.availTop : 0;
       const petWidth = petBox.width,
         petHeight = petBox.height;
       const above = (fitAnchor.petY - workTop) / zoom;
-      const below =
-        (workTop + screen.availHeight - fitAnchor.petY) / zoom - petHeight;
+      const below = (workTop + availH - fitAnchor.petY) / zoom - petHeight;
       const extra = height - petHeight - 8;
       const placeBelow = extra > above && below > above;
       const placeRight =
@@ -475,32 +560,59 @@
       root.classList.toggle("content-right", placeRight);
       const targetWidth = Math.ceil(width * zoom);
       const targetHeight = Math.ceil(height * zoom);
-      const targetX = Math.max(
-        workLeft,
-        Math.min(
-          workLeft + screen.availWidth - targetWidth,
-          fitAnchor.petX - (placeRight ? 4 : width - petWidth - 4) * zoom,
+      const targetX = Math.round(
+        Math.max(
+          workLeft,
+          Math.min(
+            workLeft + availW - targetWidth,
+            fitAnchor.petX - (placeRight ? 4 : width - petWidth - 4) * zoom,
+          ),
         ),
       );
-      const targetY = Math.max(
-        workTop,
-        Math.min(
-          workTop + screen.availHeight - targetHeight,
-          fitAnchor.petY - (placeBelow ? 4 : height - petHeight - 4) * zoom,
+      const targetY = Math.round(
+        Math.max(
+          workTop,
+          Math.min(
+            workTop + availH - targetHeight,
+            fitAnchor.petY - (placeBelow ? 4 : height - petHeight - 4) * zoom,
+          ),
         ),
       );
       if (
-        Math.abs(outerWidth - targetWidth) <= 4 &&
-        Math.abs(outerHeight - targetHeight) <= 4 &&
-        Math.abs(screenX - targetX) <= 2 &&
-        Math.abs(screenY - targetY) <= 2
-      )
+        !Number.isFinite(targetWidth) ||
+        !Number.isFinite(targetHeight) ||
+        !Number.isFinite(targetX) ||
+        !Number.isFinite(targetY) ||
+        targetWidth < 60 ||
+        targetHeight < 60
+      ) {
         return;
-      fitSettlesAt = performance.now() + 180;
-      lastRequestedSize = { width: targetWidth, height: targetHeight };
-      window.resizeTo(targetWidth, targetHeight);
-      window.moveTo(targetX, targetY);
-      window.resizeTo(targetWidth, targetHeight);
+      }
+      const needResize =
+        Math.abs(outerWidth - targetWidth) > 4 ||
+        Math.abs(outerHeight - targetHeight) > 4;
+      const needMove =
+        Math.abs(screenX - targetX) > 2 || Math.abs(screenY - targetY) > 2;
+      if (!needResize && !needMove) return;
+      fitSettlesAt = performance.now() + 220;
+      if (needResize) {
+        lastRequestedSize = { width: targetWidth, height: targetHeight };
+      }
+      if (needResize && needMove) {
+        const shrinking =
+          targetWidth < outerWidth || targetHeight < outerHeight;
+        if (shrinking) {
+          window.resizeTo(targetWidth, targetHeight);
+          window.moveTo(targetX, targetY);
+        } else {
+          window.moveTo(targetX, targetY);
+          window.resizeTo(targetWidth, targetHeight);
+        }
+      } else if (needResize) {
+        window.resizeTo(targetWidth, targetHeight);
+      } else {
+        window.moveTo(targetX, targetY);
+      }
     });
   }
 
@@ -1068,10 +1180,17 @@
   let completionKey;
   let inFlight = false;
   let polling = false;
+  let refreshQueued = false;
+  let pollFailures = 0;
+  let spriteRetryAfter = 0;
+  let spriteFailures = 0;
   let disposed = false;
+  let renderedRow = -1;
+  let renderedFrame = -1;
 
   function animate() {
-    fitToScreen();
+    if (disposed || document.hidden) return;
+    if (!drag) fitToScreen();
     const now = performance.now();
     if (now - elapsedUpdatedAt > 10000) updateElapsed();
     const x = window.screenX;
@@ -1109,8 +1228,15 @@
     frame = motion.matches
       ? 0
       : Math.floor((now - stateAt) / 135) % frames[row];
-    root.dataset.state = states[row];
-    sprite.style.backgroundPosition = `${(frame / 7) * 100}% ${(row / (atlasRows - 1)) * 100}%`;
+    const rowChanged = row !== renderedRow;
+    if (rowChanged) {
+      renderedRow = row;
+      root.dataset.state = states[row];
+    }
+    if (rowChanged || frame !== renderedFrame || !sprite.style.backgroundPosition) {
+      renderedFrame = frame;
+      sprite.style.backgroundPosition = `${(frame / 7) * 100}% ${(row / (atlasRows - 1)) * 100}%`;
+    }
   }
 
   function showPanel(show, options = {}) {
@@ -1194,6 +1320,7 @@
         fetchedAt: performance.now(),
         stateKey,
       });
+      pruneClientCaches();
       render();
     } catch {
       if (disposed || historySeq.get(sessionId) !== seq) return;
@@ -1545,7 +1672,7 @@
       visible.find((task) => task.id === activeTaskId) ||
       data.tasks.find((task) => task.id === activeTaskId) ||
       null;
-    if (viewMode === "detail" && !target) {
+    if (viewMode === "detail" && !target && data.available !== false) {
       if (visible.length) {
         target = visible[0];
         activeTaskId = target.id;
@@ -1861,11 +1988,19 @@
   }
 
   async function refresh() {
-    if (disposed || polling || !bridge?.invoke) return;
+    if (disposed || !bridge?.invoke) return;
+    if (polling) {
+      refreshQueued = true;
+      return;
+    }
     polling = true;
     try {
       const result = await bridge.invoke("pet.widget.state");
       if (disposed) return;
+      if (!result || !result.activity || !Array.isArray(result.activity.tasks)) {
+        throw new Error("Invalid widget state payload");
+      }
+      pollFailures = 0;
       data = result.activity;
       if (typeof result.summariesEnabled === "boolean") {
         summariesEnabled = result.summariesEnabled;
@@ -1879,30 +2014,53 @@
       }
       render();
       const id = result.pet?.id || null;
-      if (petId !== id) {
+      if (petId !== id && (!id || performance.now() >= spriteRetryAfter)) {
         petId = id;
         spriteBounds = null;
         sprite.hidden = true;
+        sprite.style.backgroundImage = "";
+        revokeSpriteObjectUrl();
         fallback.hidden = false;
+        renderedRow = -1;
+        renderedFrame = -1;
         applyPetGeometry();
         if (id) {
           const image = await bridge
             .invoke("pet.widget.sprite", { id })
             .catch(() => null);
           if (disposed || petId !== id) return;
-          if (image) {
+          if (image?.spritesheetBase64) {
+            spriteFailures = 0;
+            spriteRetryAfter = 0;
             atlasRows = image.version === 2 ? 11 : 9;
-            const dataUrl = `data:image/webp;base64,${image.spritesheetBase64}`;
-            spriteBounds = await measureSpriteBounds(dataUrl, atlasRows);
-            if (disposed || petId !== id) return;
-            sprite.style.backgroundImage = `url(${dataUrl})`;
+            const spriteAsset = createSpriteUrl(image.spritesheetBase64);
+            spriteBounds = await measureSpriteBounds(spriteAsset.url, atlasRows);
+            if (disposed || petId !== id) {
+              if (spriteAsset.isObjectUrl) {
+                try {
+                  URL.revokeObjectURL(spriteAsset.url);
+                } catch {
+                  /* ignore */
+                }
+              }
+              return;
+            }
+            revokeSpriteObjectUrl();
+            if (spriteAsset.isObjectUrl) currentSpriteObjectUrl = spriteAsset.url;
+            sprite.style.backgroundImage = `url(${spriteAsset.url})`;
             sprite.style.backgroundSize = `800% ${atlasRows * 100}%`;
             sprite.hidden = false;
             fallback.hidden = true;
+            renderedRow = -1;
+            renderedFrame = -1;
             messages.delete("sprite");
             applyPetGeometry();
           } else {
             petId = undefined;
+            spriteFailures = Math.min(spriteFailures + 1, 5);
+            spriteRetryAfter =
+              performance.now() +
+              [3000, 8000, 20000, 40000, 60000][spriteFailures - 1];
             if (!messages.has("sprite"))
               say(
                 "sprite",
@@ -1911,18 +2069,31 @@
                 "error",
               );
           }
+        } else {
+          spriteFailures = 0;
+          spriteRetryAfter = 0;
         }
       }
     } catch {
+      pollFailures = Math.min(pollFailures + 1, 5);
+      const prevTasks = Array.isArray(data?.tasks) ? data.tasks : [];
       data = {
-        tasks: data.tasks.filter((task) => task.key),
+        tasks: prevTasks.filter((task) => task?.key),
         count: null,
         available: false,
       };
-      render();
+      try {
+        render();
+      } catch {
+        /* Isolate render failures so polling recovers on the next tick. */
+      }
       if (sprite.hidden) petId = undefined;
     } finally {
       polling = false;
+      if (refreshQueued && !disposed) {
+        refreshQueued = false;
+        queueMicrotask(() => void refresh());
+      }
     }
   }
 
@@ -1975,20 +2146,30 @@
     if (!drag || event.pointerId !== drag.id) return;
     const dx = event.screenX - drag.x,
       dy = event.screenY - drag.y;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) > 10000 || Math.abs(dy) > 10000) return;
     if (!dragged && Math.abs(dx) + Math.abs(dy) < 3) return;
     dragged = true;
     drag.nextX = Math.round(drag.left + dx);
     drag.nextY = Math.round(drag.top + dy);
     if (!dragFrame) dragFrame = requestAnimationFrame(moveDraggedWindow);
   });
-  function moveDraggedWindow() {
+  function moveDraggedWindow(forceSizeRestore = false) {
     dragFrame = 0;
-    if (!drag || (drag.nextX === drag.lastX && drag.nextY === drag.lastY))
-      return;
-    window.moveTo(drag.nextX, drag.nextY);
-    window.resizeTo(drag.width, drag.height);
-    drag.lastX = drag.nextX;
-    drag.lastY = drag.nextY;
+    if (!drag) return;
+    const moved = drag.nextX !== drag.lastX || drag.nextY !== drag.lastY;
+    if (!moved && !forceSizeRestore) return;
+    if (moved) {
+      window.moveTo(drag.nextX, drag.nextY);
+      drag.lastX = drag.nextX;
+      drag.lastY = drag.nextY;
+    }
+    if (
+      forceSizeRestore ||
+      Math.abs(window.outerWidth - drag.width) > 2 ||
+      Math.abs(window.outerHeight - drag.height) > 2
+    ) {
+      window.resizeTo(drag.width, drag.height);
+    }
   }
   function endDrag(event) {
     if (
@@ -1999,11 +2180,16 @@
     const id = drag.id;
     const moved = dragged;
     if (moved && event?.type === "pointerup") {
-      drag.nextX = Math.round(drag.left + event.screenX - drag.x);
-      drag.nextY = Math.round(drag.top + event.screenY - drag.y);
+      const dx = event.screenX - drag.x;
+      const dy = event.screenY - drag.y;
+      if (Number.isFinite(dx) && Number.isFinite(dy) && Math.abs(dx) <= 10000 && Math.abs(dy) <= 10000) {
+        drag.nextX = Math.round(drag.left + dx);
+        drag.nextY = Math.round(drag.top + dy);
+      }
     }
     cancelAnimationFrame(dragFrame);
-    if (moved) moveDraggedWindow();
+    dragFrame = 0;
+    if (moved) moveDraggedWindow(true);
     const finalX = drag.lastX;
     const finalY = drag.lastY;
     drag = null;
@@ -2042,6 +2228,21 @@
     showPanel(false, { fromKeyboard: event.detail === 0 }),
   );
   window.addEventListener("keydown", (event) => {
+    // Guard against accidental Ctrl/Cmd+W or Alt+F4 closing the always-on-top widget
+    // while it still holds OS window focus after interacting with the pet or bubbles.
+    if (
+      ((event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        String(event.key || "").toLowerCase() === "w") ||
+      (event.altKey && event.key === "F4")
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!panel.hidden) {
+        showPanel(false, { fromKeyboard: true });
+      }
+      return;
+    }
     if (event.key === "Escape" && !panel.hidden) {
       if (viewMode === "settings") {
         setView(returnViewFromSettings);
@@ -2053,6 +2254,9 @@
       }
     }
   });
+  // Block accidental file/link drop navigation that would unload the widget document.
+  window.addEventListener("dragover", (event) => event.preventDefault());
+  window.addEventListener("drop", (event) => event.preventDefault());
 
   // Safe two-step pet hide inside Aa settings (eliminates accidental pet-hover close)
   $("hide-pet-button").addEventListener("click", () => {
@@ -2530,7 +2734,11 @@
       },
       settings: { ...settings },
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* Synthetic or already-ended pointers cannot be captured. */
+    }
     stopBubbleTimer();
   }
   function movePanelResize(event) {
@@ -2659,28 +2867,48 @@
   } else {
     say("bridge", t("widget.bridge.title"), t("widget.bridge.text"), "error");
   }
-  const animation = setInterval(animate, 45);
+  const animation = setInterval(animate, 65);
   let pollTimer = 0;
   function nextPollDelay() {
-    const hasActive = data.tasks.some((task) =>
-      ["working", "waiting", "summarizing"].includes(task.state),
-    );
-    return hasActive ? 900 : 1800;
+    if (pollFailures > 0) {
+      return [2800, 4500, 7000, 10000, 12000][Math.min(pollFailures - 1, 4)];
+    }
+    const hasActive =
+      Array.isArray(data?.tasks) &&
+      data.tasks.some((task) =>
+        ["working", "waiting", "summarizing"].includes(task.state),
+      );
+    return hasActive ? 1200 : 2800;
   }
   function schedulePoll() {
     if (disposed) return;
     clearTimeout(pollTimer);
     pollTimer = setTimeout(async () => {
-      await refresh();
-      schedulePoll();
+      try {
+        await refresh();
+      } catch {
+        /* Never allow an unhandled error to terminate the polling loop. */
+      } finally {
+        schedulePoll();
+      }
     }, nextPollDelay());
   }
   const unsubTurnEnded = bridge?.on?.("session:turnEnded", () => {
     void refresh();
   });
+  const unsubTurnStarted = bridge?.on?.("session:turnStarted", () => {
+    void refresh();
+  });
   window.addEventListener("resize", () => {
+    if (drag || disposed || performance.now() < fitSettlesAt) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(scheduleWindowFit, 120);
+    resizeTimer = setTimeout(scheduleWindowFit, 160);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !disposed) {
+      animate();
+      void refresh();
+    }
   });
   window.addEventListener(
     "pagehide",
@@ -2689,6 +2917,7 @@
       clearInterval(animation);
       clearTimeout(pollTimer);
       unsubTurnEnded?.();
+      unsubTurnStarted?.();
       cancelAnimationFrame(fitFrame);
       cancelAnimationFrame(dragFrame);
       clearTimeout(resizeTimer);
@@ -2696,6 +2925,7 @@
       clearTimeout(panelNoticeTimer);
       clearTimeout(keyboardResizeTimer);
       clearTimeout(hidePetConfirmTimer);
+      revokeSpriteObjectUrl();
     },
     { once: true },
   );

@@ -13,8 +13,27 @@ const {
 } = require("./lib/site-catalog");
 
 const OPEN_COMMAND = "pet-companion.open";
+const PET_META_CACHE_TTL_MS = 5000;
 let store;
 let activity;
+let petMetaCache = null;
+
+function invalidatePetMetaCache() {
+  petMetaCache = null;
+}
+
+async function readActivePetSafe(activeStore) {
+  const now = Date.now();
+  if (petMetaCache && now - petMetaCache.at < PET_META_CACHE_TTL_MS) {
+    return petMetaCache.pet;
+  }
+  const selectedId = await activeStore.selectedId().catch(() => null);
+  const pet = selectedId
+    ? await activeStore.readPet(selectedId).catch(() => null)
+    : null;
+  petMetaCache = { id: selectedId, pet, at: now };
+  return pet;
+}
 
 async function readPetScale() {
   const settings = await pi.plugin.getSettings().catch(() => ({}));
@@ -34,6 +53,7 @@ function onTurnEnded(event) {
 }
 
 async function onLoad() {
+  invalidatePetMetaCache();
   activity = createActivity(pi);
   store = createPetStore(await pi.plugin.getDataPath());
   await pi.commands.register({
@@ -51,14 +71,18 @@ async function onUnload() {
   pi.events.off("session:turnStarted", onTurnStarted);
   pi.events.off("session:userMessagePersisted", onUserMessagePersisted);
   pi.events.off("session:turnEnded", onTurnEnded);
+  invalidatePetMetaCache();
   activity?.close();
   activity = null;
   store = null;
-  await pi.commands.unregister(OPEN_COMMAND);
+  await pi.commands.unregister(OPEN_COMMAND).catch(() => {});
 }
 
 async function onPanelInvoke(channel, payload = {}) {
-  if (!store) throw new Error("Pet library is not ready");
+  const activeStore = store;
+  const activeActivity = activity;
+  if (!activeStore || !activeActivity)
+    throw new Error("Pet library is not ready");
   switch (channel) {
     case "pet.widget.settings": {
       const settings = await pi.plugin.getSettings();
@@ -86,54 +110,57 @@ async function onPanelInvoke(channel, payload = {}) {
       );
     case "pet.library.list": {
       const [pets, selectedId, petScale] = await Promise.all([
-        store.list(),
-        store.selectedId(),
+        activeStore.list(),
+        activeStore.selectedId(),
         readPetScale(),
       ]);
       return { pets, selectedId, petScale };
     }
     case "pet.library.get": {
-      const pet = await store.readPet(payload.id, true);
+      const pet = await activeStore.readPet(payload.id, true);
       if (!pet) throw new Error("Pet is not in your library");
       return pet;
     }
     case "pet.library.import": {
-      const pet = await store.importPet(
+      const pet = await activeStore.importPet(
         await downloadSitePet((request) => pi.net.fetch(request), payload.id),
       );
+      invalidatePetMetaCache();
       return {
         pet,
-        pets: await store.list(),
-        selectedId: await store.selectedId(),
+        pets: await activeStore.list(),
+        selectedId: await activeStore.selectedId(),
         petScale: await readPetScale(),
       };
     }
     case "pet.library.select": {
-      await store.select(payload.id);
+      await activeStore.select(payload.id);
+      invalidatePetMetaCache();
       const [pets, selectedId, petScale] = await Promise.all([
-        store.list(),
-        store.selectedId(),
+        activeStore.list(),
+        activeStore.selectedId(),
         readPetScale(),
       ]);
       return { pets, selectedId, petScale };
     }
     case "pet.library.remove": {
-      await store.remove(payload.id);
+      await activeStore.remove(payload.id);
+      invalidatePetMetaCache();
       const [pets, selectedId, petScale] = await Promise.all([
-        store.list(),
-        store.selectedId(),
+        activeStore.list(),
+        activeStore.selectedId(),
         readPetScale(),
       ]);
       return { pets, selectedId, petScale };
     }
     case "pet.widget.state": {
-      const [selectedId, tasks, settings] = await Promise.all([
-        store.selectedId(),
-        activity.snapshot(),
-        pi.plugin.getSettings().catch(() => ({})),
+      const settings = await pi.plugin.getSettings().catch(() => ({}));
+      const [pet, tasks] = await Promise.all([
+        readActivePetSafe(activeStore),
+        activeActivity.snapshot(settings),
       ]);
       return {
-        pet: selectedId ? await store.readPet(selectedId) : null,
+        pet,
         activity: tasks,
         petScale: normalizePetScale(settings?.petScale),
         summariesEnabled: settings?.petSummaries !== false,
@@ -152,9 +179,9 @@ async function onPanelInvoke(channel, payload = {}) {
       };
     }
     case "pet.widget.send":
-      return activity.send(payload.sessionId, payload.text);
+      return activeActivity.send(payload.sessionId, payload.text);
     case "pet.widget.answerAsk":
-      return activity.answerAsk(
+      return activeActivity.answerAsk(
         payload.sessionId,
         payload.requestId,
         payload.answers,
@@ -162,24 +189,27 @@ async function onPanelInvoke(channel, payload = {}) {
     case "pet.widget.history": {
       if (typeof payload.sessionId !== "string" || !payload.sessionId)
         throw new Error("无效的会话");
-      return activity.history(payload.sessionId, payload.rounds);
+      return activeActivity.history(payload.sessionId, payload.rounds);
     }
     case "pet.widget.hiddenSessions":
-      return { items: await activity.hiddenSessions() };
+      return { items: await activeActivity.hiddenSessions() };
     case "pet.widget.hideSession": {
       if (typeof payload.sessionId !== "string" || !payload.sessionId)
         throw new Error("无效的会话");
-      const items = await activity.hideSession(payload.sessionId, payload.title);
+      const items = await activeActivity.hideSession(
+        payload.sessionId,
+        payload.title,
+      );
       return { items };
     }
     case "pet.widget.unhideSession": {
       if (typeof payload.sessionId !== "string" || !payload.sessionId)
         throw new Error("无效的会话");
-      const items = await activity.unhideSession(payload.sessionId);
+      const items = await activeActivity.unhideSession(payload.sessionId);
       return { items };
     }
     case "pet.widget.clearHiddenSessions":
-      return { items: await activity.clearHiddenSessions() };
+      return { items: await activeActivity.clearHiddenSessions() };
     case "pet.widget.openSession": {
       if (typeof payload.sessionId !== "string" || !payload.sessionId)
         throw new Error("无效的会话");
@@ -190,9 +220,9 @@ async function onPanelInvoke(channel, payload = {}) {
       return { opened: true };
     }
     case "pet.widget.dismissResult":
-      return { dismissed: activity.dismiss(payload.key) };
+      return { dismissed: activeActivity.dismiss(payload.key) };
     case "pet.summary.settings":
-      return activity.summarySettings();
+      return activeActivity.summarySettings();
     case "pet.summary.save":
       if (
         typeof payload.modelKey !== "string" ||
@@ -200,14 +230,17 @@ async function onPanelInvoke(channel, payload = {}) {
       ) {
         throw new Error("无效的摘要设置");
       }
-      await activity.saveSummaryModel(payload.modelKey, payload.thinkingLevel);
+      await activeActivity.saveSummaryModel(
+        payload.modelKey,
+        payload.thinkingLevel,
+      );
       return { saved: true };
     case "pet.summary.toggle":
       if (typeof payload.enabled !== "boolean")
         throw new Error("无效的摘要开关");
-      return { enabled: await activity.setSummaries(payload.enabled) };
+      return { enabled: await activeActivity.setSummaries(payload.enabled) };
     case "pet.widget.sprite": {
-      const pet = await store.readPet(payload.id, true);
+      const pet = await activeStore.readPet(payload.id, true);
       if (!pet) throw new Error("Pet is not in your library");
       return {
         id: pet.id,

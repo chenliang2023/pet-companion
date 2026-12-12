@@ -35,7 +35,60 @@
 
   const posters = new Map();
   const activeSprites = new Map();
+  const localThumbnails = new Map();
   let renderedActiveSpriteId = null;
+  const MAX_ACTIVE_SPRITES_CACHE = 4;
+  const MAX_LOCAL_THUMBS_CACHE = 48;
+  const MAX_POSTERS_CACHE = 48;
+
+  function cacheActiveSprite(id, spriteData) {
+    if (!id || !spriteData?.spritesheetBase64) return;
+    activeSprites.delete(id);
+    if (activeSprites.size >= MAX_ACTIVE_SPRITES_CACHE) {
+      activeSprites.delete(activeSprites.keys().next().value);
+    }
+    activeSprites.set(id, spriteData);
+  }
+
+  function extractLocalThumbnail(spriteData) {
+    return new Promise(resolve => {
+      if (!spriteData?.spritesheetBase64) return resolve(null);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const rows = spriteData.version === 2 ? 11 : 9;
+          const cellW = Math.floor(img.naturalWidth / 8);
+          const cellH = Math.floor(img.naturalHeight / rows);
+          if (!cellW || !cellH) return resolve(null);
+          const canvas = document.createElement('canvas');
+          canvas.width = 128;
+          canvas.height = 128;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(null);
+          ctx.imageSmoothingEnabled = false;
+          const ratio = Math.min(128 / cellW, 128 / cellH);
+          const drawW = Math.round(cellW * ratio);
+          const drawH = Math.round(cellH * ratio);
+          ctx.drawImage(
+            img,
+            0,
+            0,
+            cellW,
+            cellH,
+            Math.floor((128 - drawW) / 2),
+            Math.floor((128 - drawH) / 2),
+            drawW,
+            drawH,
+          );
+          resolve(canvas.toDataURL('image/webp', 0.9));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = `data:image/webp;base64,${spriteData.spritesheetBase64}`;
+    });
+  }
 
   const posterObserver = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
@@ -43,21 +96,42 @@
       posterObserver.unobserve(target);
       const { id, poster } = target.dataset;
       if (target.dataset.local === 'true') {
+        const cachedThumb = localThumbnails.get(id);
+        if (cachedThumb) {
+          const image = document.createElement('img');
+          image.alt = '';
+          image.decoding = 'async';
+          image.src = cachedThumb;
+          target.replaceChildren(image);
+          continue;
+        }
         const request = activeSprites.has(id) ? Promise.resolve(activeSprites.get(id)) : fetchActiveSprite(id);
-        request.then(data => {
+        request.then(async data => {
           if (!data?.spritesheetBase64 || !target.isConnected) return;
-          if (activeSprites.size >= 16) activeSprites.delete(activeSprites.keys().next().value);
-          activeSprites.set(id, data);
-          const sprite = document.createElement('span');
-          sprite.className = 'pet-thumbnail-sprite';
-          sprite.style.backgroundImage = `url(data:image/webp;base64,${data.spritesheetBase64})`;
-          sprite.style.backgroundSize = `800% ${data.version === 2 ? 1100 : 900}%`;
-          target.replaceChildren(sprite);
+          const thumbUrl = await extractLocalThumbnail(data);
+          if (!target.isConnected) return;
+          if (thumbUrl) {
+            if (localThumbnails.size >= MAX_LOCAL_THUMBS_CACHE) {
+              localThumbnails.delete(localThumbnails.keys().next().value);
+            }
+            localThumbnails.set(id, thumbUrl);
+            const image = document.createElement('img');
+            image.alt = '';
+            image.decoding = 'async';
+            image.src = thumbUrl;
+            target.replaceChildren(image);
+          } else {
+            const sprite = document.createElement('span');
+            sprite.className = 'pet-thumbnail-sprite';
+            sprite.style.backgroundImage = `url(data:image/webp;base64,${data.spritesheetBase64})`;
+            sprite.style.backgroundSize = `800% ${data.version === 2 ? 1100 : 900}%`;
+            target.replaceChildren(sprite);
+          }
         }).catch(() => {});
         continue;
       }
       if (!posters.has(poster)) {
-        if (posters.size >= 96) posters.delete(posters.keys().next().value);
+        if (posters.size >= MAX_POSTERS_CACHE) posters.delete(posters.keys().next().value);
         posters.set(
           poster,
           invoke('pet.site.poster', { id, url: poster }).catch(() => {
@@ -121,6 +195,7 @@
     paint();
     if (reducedMotion) return () => {};
     const timer = setInterval(() => {
+      if (document.hidden) return;
       frame = (frame + 1) % 6;
       paint();
     }, intervalMs);
@@ -209,8 +284,7 @@
     try {
       const spriteData = await fetchActiveSprite(activePet.id);
       if (spriteData?.spritesheetBase64) {
-        if (activeSprites.size >= 16) activeSprites.delete(activeSprites.keys().next().value);
-        activeSprites.set(activePet.id, spriteData);
+        cacheActiveSprite(activePet.id, spriteData);
       }
       if (request !== activeSpriteRequest || state.activeId !== activePet.id) return;
       renderActiveSprite(spriteData);
@@ -369,8 +443,7 @@
     if (detail.spritesheetBase64) {
       applyPreview(detail);
       if (isLibrary) {
-        if (activeSprites.size >= 16) activeSprites.delete(activeSprites.keys().next().value);
-        activeSprites.set(detail.id, {
+        cacheActiveSprite(detail.id, {
           id: detail.id,
           spritesheetBase64: detail.spritesheetBase64,
           version: detail.version
@@ -480,6 +553,9 @@
     stopCurrentPreview();
     stopActiveSpriteLoop();
     posterObserver.disconnect();
+    posters.clear();
+    activeSprites.clear();
+    localThumbnails.clear();
     if (motionQuery) {
       if (typeof motionQuery.removeEventListener === 'function') {
         motionQuery.removeEventListener('change', onMotionChange);
@@ -592,7 +668,7 @@
       state.activeId = result.selectedId || null;
       if (result.petScale !== undefined) state.petScale = clampScale(result.petScale);
       if (pet.spritesheetBase64) {
-        activeSprites.set(pet.id, {
+        cacheActiveSprite(pet.id, {
           id: pet.id,
           spritesheetBase64: pet.spritesheetBase64,
           version: pet.version
@@ -628,6 +704,7 @@
     try {
       await invoke('pet.library.remove', { id: pet.id });
       activeSprites.delete(pet.id);
+      localThumbnails.delete(pet.id);
       if (state.detail === pet) closeDetails();
       await refreshLibrary();
       say(t('manager.removed'));
