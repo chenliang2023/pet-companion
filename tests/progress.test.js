@@ -10,7 +10,7 @@ function fixture() {
     turn: "t1",
     running: true,
     text: "正在检查任务布局。",
-    settings: {},
+    settings: { petPersona: { summaryStates: "all" } },
     calls: [],
     readDenied: false,
   };

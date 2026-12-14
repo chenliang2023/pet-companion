@@ -1,5 +1,7 @@
 (() => {
   const bridge = window.pluginBridge;
+  const appearance = window.petAppearance;
+  const personaCopy = window.petPersonaCopy;
   const $ = (id) => document.getElementById(id);
   const t = (key, values) => window.petI18n.t(key, values);
   const md = window.petMarkdown;
@@ -68,31 +70,59 @@
   let hiddenItems = [];
   let dragFrame = 0;
   let dragged = false;
-  const defaults = {
-    width: 440,
-    height: 380,
-    fontSize: 15,
-    fontFamily: "sans",
-    maxTasks: 5,
-    bubbleScope: "summary",
-    bubbleSize: 3,
-  };
-  const BUBBLE_SCOPES = ["quiet", "summary", "milestones", "all"];
-  const BUBBLE_SIZE_PRESETS = {
-    1: { width: 212, expandedWidth: 292, lines: 2.5, scale: 0.88 },
-    2: { width: 240, expandedWidth: 326, lines: 3, scale: 0.94 },
-    3: { width: 268, expandedWidth: 360, lines: 4, scale: 1.0 },
-    4: { width: 308, expandedWidth: 412, lines: 5, scale: 1.08 },
-    5: { width: 352, expandedWidth: 464, lines: 6, scale: 1.16 },
-  };
+  const defaults = appearance?.defaults
+    ? {
+        ...appearance.defaults,
+        customColors: { ...appearance.defaults.customColors },
+      }
+    : {
+        width: 440,
+        height: 380,
+        fontSize: 13,
+        fontWeight: 400,
+        lineHeight: 1.55,
+        letterSpacing: 0,
+        fontFamily: "serif",
+        customFontFamily: "",
+        maxTasks: 5,
+        bubbleScope: "summary",
+        bubbleSize: 3,
+        bubbleWidth: 200,
+        bubbleHeight: 108,
+        themePreset: "claude",
+        colorMode: "auto",
+        radiusStyle: "auto",
+        customColorsEnabled: false,
+        customColors: {
+          paper: "",
+          surface: "",
+          ink: "",
+          muted: "",
+          accent: "",
+          line: "",
+          accentSoft: "",
+        },
+      };
+  const BUBBLE_SCOPES = ["quiet", "summary", "all"];
   const NOTABLE_PHASES = new Set([
     "waiting-subagents",
     "compacting",
     "retrying",
     "recovering",
   ]);
-  let settings = { ...defaults };
-  let committedSettings = { ...defaults };
+  let settings = normalizeClientSettings(defaults);
+  let committedSettings = normalizeClientSettings(defaults);
+  let persona = personaCopy?.normalize
+    ? personaCopy.normalize()
+    : {
+        preset: "cute",
+        callName: "主人",
+        summaryStyle: "brief",
+        emojiMode: "auto",
+        customPrompt: "",
+        summaryStates: "batched",
+        summaryBatchSize: 3,
+      };
   let savingSettings = false;
   let summariesEnabled = true;
   let panelNoticeTimer = 0;
@@ -339,14 +369,34 @@
     );
   }
 
-  function getBubbleSizePreset(sizeValue = settings.bubbleSize) {
-    return BUBBLE_SIZE_PRESETS[sizeValue] || BUBBLE_SIZE_PRESETS[3];
+  function getBubbleDimensions(target = settings) {
+    const width =
+      typeof target?.bubbleWidth === "number" && Number.isFinite(target.bubbleWidth)
+        ? target.bubbleWidth
+        : 200;
+    const expandedWidth = Math.min(
+      440,
+      Math.max(width + 68, Math.round(width * 1.35)),
+    );
+    const maxHeight =
+      typeof target?.bubbleHeight === "number" && Number.isFinite(target.bubbleHeight)
+        ? target.bubbleHeight
+        : 108;
+    return { width, expandedWidth, maxHeight, scale: 1 };
   }
 
   function normalizeClientSettings(value) {
+    if (appearance?.normalize) return appearance.normalize(value);
     const raw = value && typeof value === "object" ? value : {};
-    const familyMap = { rounded: "cute" };
+    const familyMap = {
+      pixel: "hand",
+      cute: "hand",
+      rounded: "hand",
+      sans: "system",
+    };
     const fontFamily = familyMap[raw.fontFamily] || raw.fontFamily;
+    const mappedScope =
+      raw.bubbleScope === "milestones" ? "summary" : raw.bubbleScope;
     return {
       width:
         typeof raw.width === "number" && Number.isFinite(raw.width)
@@ -358,30 +408,74 @@
           : defaults.height,
       fontSize:
         typeof raw.fontSize === "number" && Number.isFinite(raw.fontSize)
-          ? Math.round(Math.max(10, Math.min(24, raw.fontSize)))
+          ? Number((Math.round(Math.max(10, Math.min(20, raw.fontSize)) * 2) / 2).toFixed(1))
           : defaults.fontSize,
-      fontFamily: ["pixel", "cute", "hand", "sans", "system"].includes(
-        fontFamily,
-      )
+      fontWeight:
+        typeof raw.fontWeight === "number" && Number.isFinite(raw.fontWeight)
+          ? Math.round(Math.max(300, Math.min(700, raw.fontWeight)) / 50) * 50
+          : defaults.fontWeight,
+      lineHeight:
+        typeof raw.lineHeight === "number" && Number.isFinite(raw.lineHeight)
+          ? Number((Math.round(Math.max(1.25, Math.min(1.95, raw.lineHeight)) * 20) / 20).toFixed(2))
+          : defaults.lineHeight,
+      letterSpacing:
+        typeof raw.letterSpacing === "number" && Number.isFinite(raw.letterSpacing)
+          ? Number((Math.round(Math.max(-0.02, Math.min(0.08, raw.letterSpacing)) * 100) / 100).toFixed(2)) || 0
+          : defaults.letterSpacing,
+      fontFamily: ["serif", "hand", "system", "custom"].includes(fontFamily)
         ? fontFamily
         : defaults.fontFamily,
+      customFontFamily:
+        typeof raw.customFontFamily === "string"
+          ? raw.customFontFamily.trim().slice(0, 80)
+          : "",
       maxTasks:
         typeof raw.maxTasks === "number" && Number.isFinite(raw.maxTasks)
           ? Math.round(Math.max(1, Math.min(20, raw.maxTasks)))
           : defaults.maxTasks,
-      bubbleScope: BUBBLE_SCOPES.includes(raw.bubbleScope)
-        ? raw.bubbleScope
+      bubbleScope: BUBBLE_SCOPES.includes(mappedScope)
+        ? mappedScope
         : defaults.bubbleScope,
       bubbleSize:
         typeof raw.bubbleSize === "number" && Number.isFinite(raw.bubbleSize)
           ? Math.round(Math.max(1, Math.min(5, raw.bubbleSize)))
           : defaults.bubbleSize,
+      bubbleWidth:
+        typeof raw.bubbleWidth === "number" && Number.isFinite(raw.bubbleWidth)
+          ? Math.round(Math.max(140, Math.min(360, raw.bubbleWidth)) / 10) * 10
+          : defaults.bubbleWidth,
+      bubbleHeight:
+        typeof raw.bubbleHeight === "number" && Number.isFinite(raw.bubbleHeight)
+          ? Math.round(Math.max(56, Math.min(320, raw.bubbleHeight)) / 8) * 8
+          : defaults.bubbleHeight,
+      themePreset: ["claude", "cream", "codex", "lavender"].includes(
+        raw.themePreset,
+      )
+        ? raw.themePreset
+        : "claude",
+      colorMode: ["auto", "light", "dark"].includes(raw.colorMode)
+        ? raw.colorMode
+        : "auto",
+      radiusStyle: ["auto", "sharp", "soft", "round"].includes(raw.radiusStyle)
+        ? raw.radiusStyle
+        : "auto",
+      customColorsEnabled: raw.customColorsEnabled === true,
+      customColors: {
+        paper: "",
+        surface: "",
+        ink: "",
+        muted: "",
+        accent: "",
+        line: "",
+        accentSoft: "",
+      },
     };
   }
 
   function applySettings(value) {
     const safe = normalizeClientSettings(value);
-    const bubblePreset = getBubbleSizePreset(safe.bubbleSize);
+    const bubbleDims = getBubbleDimensions(safe);
+    appearance?.apply?.(safe);
     root.dataset.font = safe.fontFamily;
     root.style.setProperty("--panel-width", `${safe.width}px`);
     root.style.setProperty("--panel-height", `${safe.height}px`);
@@ -392,34 +486,29 @@
     );
     root.style.setProperty(
       "--ui-heading-size",
-      `${Math.max(12, safe.fontSize + 2)}px`,
+      `${Math.max(11, safe.fontSize + 1)}px`,
     );
-    root.style.setProperty("--bubble-width", `${bubblePreset.width}px`);
+    root.style.setProperty("--bubble-width", `${bubbleDims.width}px`);
     root.style.setProperty(
       "--bubble-expanded-width",
-      `${bubblePreset.expandedWidth}px`,
+      `${bubbleDims.expandedWidth}px`,
     );
-    root.style.setProperty("--bubble-lines", String(bubblePreset.lines));
-    root.style.setProperty("--bubble-font-scale", String(bubblePreset.scale));
-    root.style.setProperty(
-      "--widget-font",
-      {
-        pixel: "var(--font-pixel)",
-        cute: "var(--font-cute)",
-        hand: "var(--font-hand)",
-        sans: "var(--font-body)",
-        system: "system-ui, sans-serif",
-      }[safe.fontFamily] || "var(--font-body)",
-    );
+    root.style.setProperty("--bubble-max-height", `${bubbleDims.maxHeight}px`);
+    root.style.setProperty("--bubble-font-scale", String(bubbleDims.scale));
+    const fontStack = appearance?.buildFontStack
+      ? appearance.buildFontStack(safe.fontFamily, safe.customFontFamily)
+      : {
+          serif: "var(--font-serif)",
+          hand: "var(--font-hand)",
+          system: "var(--font-system)",
+          custom: "var(--font-system)",
+        }[safe.fontFamily] || "var(--font-serif)";
+    root.style.setProperty("--widget-font", fontStack);
     root.classList.toggle(
       "narrow-panel",
       Math.min(safe.width, innerWidth) < 380,
     );
-    $("font-size-value").textContent = `${safe.fontSize} px`;
     $("max-tasks-value").textContent = String(safe.maxTasks);
-    $("bubble-size-value").textContent = t(
-      `widget.bubble.size.${safe.bubbleSize}`,
-    );
     scheduleWindowFit();
   }
 
@@ -489,7 +578,7 @@
       const panelHeight =
         parseFloat(root.style.getPropertyValue("--panel-height")) ||
         settings.height;
-      const bubblePreset = getBubbleSizePreset();
+      const bubbleDims = getBubbleDimensions();
       const width = Math.min(
         availableWidth,
         Math.max(
@@ -498,9 +587,8 @@
           panel.hidden ? 0 : panelWidth + 8,
           bubble.hidden
             ? 0
-            : (expandedBubble
-                ? bubblePreset.expandedWidth
-                : bubblePreset.width) + 8,
+            : (expandedBubble ? bubbleDims.expandedWidth : bubbleDims.width) +
+              8,
         ),
       );
       root.style.width = `${width}px`;
@@ -621,22 +709,15 @@
     $("panel-width").value = settings.width;
     $("panel-height").value = settings.height;
     $("panel-max-tasks").value = settings.maxTasks;
-    $("panel-font-size").value = settings.fontSize;
-    $("panel-font-family").value = settings.fontFamily;
-    $("panel-bubble-scope").value = settings.bubbleScope;
-    $("panel-bubble-size").value = settings.bubbleSize;
     applySettings(settings);
   }
 
   function readSettingsForm() {
     return {
+      ...committedSettings,
       width: Number($("panel-width").value),
       height: Number($("panel-height").value),
       maxTasks: Number($("panel-max-tasks").value),
-      fontSize: Number($("panel-font-size").value),
-      fontFamily: $("panel-font-family").value,
-      bubbleScope: $("panel-bubble-scope").value,
-      bubbleSize: Number($("panel-bubble-size").value),
     };
   }
 
@@ -718,7 +799,7 @@
     }
     if (nextView !== "settings") {
       if (viewMode === "settings") {
-        settings = { ...committedSettings };
+        settings = normalizeClientSettings(committedSettings);
         applySettings(settings);
       }
       resetHidePetConfirm();
@@ -782,21 +863,50 @@
     renderBubbles();
   }
 
+  function pCopy(key, values = {}) {
+    if (personaCopy?.formatCopy) {
+      const formatted = personaCopy.formatCopy(
+        persona,
+        key,
+        values,
+        window.petI18n.locale,
+      );
+      if (formatted) return formatted;
+    }
+    const map = {
+      working: "widget.task.working",
+      waiting: "widget.task.waiting",
+      "waiting.plan": "widget.waiting.plan",
+      "waiting.permission": "widget.waiting.permission",
+      "waiting.ask": "widget.waiting.ask",
+      "waiting.askQuestion": "widget.waiting.askQuestion",
+      "tool.done": "widget.tool.done",
+      "tool.error": "widget.tool.error",
+      summarizing: "widget.task.summarizing",
+      completed: "widget.task.completed",
+      error: "widget.task.error",
+      summaryError: "widget.task.summaryError",
+      "phase.waitingModel": "widget.phase.waitingModel",
+      "phase.waitingSubagents": "widget.phase.waitingSubagents",
+      "phase.compacting": "widget.phase.compacting",
+      "phase.retrying": "widget.phase.retrying",
+      "phase.recovering": "widget.phase.recovering",
+    };
+    return t(map[key] || key, values);
+  }
+
   function workingBubbleText(task) {
     const phaseKey = {
-      "waiting-model": "widget.phase.waitingModel",
-      "waiting-subagents": "widget.phase.waitingSubagents",
-      compacting: "widget.phase.compacting",
-      retrying: "widget.phase.retrying",
-      recovering: "widget.phase.recovering",
+      "waiting-model": "phase.waitingModel",
+      "waiting-subagents": "phase.waitingSubagents",
+      compacting: "phase.compacting",
+      retrying: "phase.retrying",
+      recovering: "phase.recovering",
     }[task.activityPhase];
     const toolText = task.lastTool?.name
-      ? t(
-          task.lastTool.status === "error"
-            ? "widget.tool.error"
-            : "widget.tool.done",
-          { tool: task.lastTool.name },
-        )
+      ? pCopy(task.lastTool.status === "error" ? "tool.error" : "tool.done", {
+          tool: task.lastTool.name,
+        })
       : "";
     const candidates = [];
     if (task.progress) {
@@ -820,46 +930,48 @@
       candidates.push({
         at: task.activityAt || 0,
         priority: 1,
-        text: t(phaseKey),
+        text: pCopy(phaseKey),
       });
     }
-    if (!candidates.length) return t("widget.task.working");
+    if (!candidates.length) return pCopy("working");
     candidates.sort((a, b) => b.at - a.at || b.priority - a.priority);
     return candidates[0].text;
   }
 
   function taskMessage(task) {
-    const descriptions = {
-      working: t("widget.task.working"),
-      waiting: t("widget.task.waiting"),
-      summarizing: t("widget.task.summarizing"),
-      completed: t("widget.task.completed"),
-      error: t("widget.task.error"),
-      "summary-error": t("widget.task.summaryError"),
-    };
     let text = task.summary || task.summaryStatus || "";
     if (!text) {
       if (task.state === "working") {
         text = workingBubbleText(task);
       } else if (task.state === "waiting") {
-        const firstQuestion = task.pendingAsks?.[0]?.questions?.[0]?.question;
-        text =
-          task.waitingKind === "plan"
-            ? t("widget.waiting.plan")
-            : task.waitingKind === "permission"
-              ? t("widget.waiting.permission")
-              : task.waitingKind === "ask"
-                ? firstQuestion
-                  ? t("widget.waiting.askQuestion", {
-                      question:
-                        firstQuestion.length > 48
-                          ? `${firstQuestion.slice(0, 48)}…`
-                          : firstQuestion,
-                    })
-                  : t("widget.waiting.ask")
-                : descriptions.waiting;
-      } else {
-        text = descriptions[task.state] || "";
+        if (task.waitingSummary) {
+          text = task.waitingSummary;
+        } else {
+          const firstQuestion = task.pendingAsks?.[0]?.questions?.[0]?.question;
+          text =
+            task.waitingKind === "plan"
+              ? pCopy("waiting.plan")
+              : task.waitingKind === "permission"
+                ? pCopy("waiting.permission")
+                : task.waitingKind === "ask"
+                  ? firstQuestion
+                    ? pCopy("waiting.askQuestion", {
+                        question:
+                          firstQuestion.length > 48
+                            ? `${firstQuestion.slice(0, 48)}…`
+                            : firstQuestion,
+                      })
+                    : pCopy("waiting.ask")
+                  : pCopy("waiting");
+        }
+      } else if (task.state === "error") {
+        text = task.errorSummary || pCopy("error");
+      } else if (task.state === "completed") {
+        text = pCopy("completed");
+      } else if (task.state === "summarizing") {
+        text = pCopy("summarizing");
+      } else if (task.state === "summary-error") {
+        text = pCopy("summaryError");
       }
     }
     return {
@@ -873,20 +985,22 @@
   }
 
   function workingBubbleTextForScope(task, scope) {
-    if (scope === "all") return workingBubbleText(task);
-    if (scope === "quiet") return null;
-    const effective =
-      scope === "summary" && !summariesEnabled ? "milestones" : scope;
+    const normalizedScope = scope === "milestones" ? "summary" : scope;
+    if (normalizedScope === "all") return workingBubbleText(task);
+    if (normalizedScope === "quiet") return null;
     const phaseKey = NOTABLE_PHASES.has(task.activityPhase)
       ? {
-          "waiting-subagents": "widget.phase.waitingSubagents",
-          compacting: "widget.phase.compacting",
-          retrying: "widget.phase.retrying",
-          recovering: "widget.phase.recovering",
+          "waiting-subagents": "phase.waitingSubagents",
+          compacting: "phase.compacting",
+          retrying: "phase.retrying",
+          recovering: "phase.recovering",
         }[task.activityPhase]
       : null;
     const candidates = [];
-    if (effective === "summary") {
+    if (
+      summariesEnabled &&
+      ["all", "batched"].includes(persona?.summaryStates)
+    ) {
       if (task.summaryProgress) {
         candidates.push({
           at: task.summaryProgressAt || task.progressAt || 1,
@@ -894,20 +1008,18 @@
           text: task.summaryProgress,
         });
       }
-    } else if (effective === "milestones") {
-      if (task.progress) {
-        candidates.push({
-          at: task.progressAt || 1,
-          priority: 3,
-          text: task.progress,
-        });
-      }
+    } else if (task.progress) {
+      candidates.push({
+        at: task.progressAt || 1,
+        priority: 3,
+        text: task.progress,
+      });
     }
     if (phaseKey) {
       candidates.push({
         at: task.activityAt || 0,
         priority: 2,
-        text: t(phaseKey),
+        text: pCopy(phaseKey),
       });
     }
     if (!candidates.length) return null;
@@ -916,7 +1028,10 @@
   }
 
   function bubbleTaskMessage(task) {
-    const scope = settings.bubbleScope || "summary";
+    const scope =
+      settings.bubbleScope === "milestones"
+        ? "summary"
+        : settings.bubbleScope || "summary";
     if (task.state === "working") {
       const text = workingBubbleTextForScope(task, scope);
       if (!text) return null;
@@ -929,10 +1044,7 @@
         dismissible: true,
       };
     }
-    if (
-      task.state === "summarizing" &&
-      (scope === "quiet" || scope === "summary")
-    ) {
+    if (task.state === "summarizing" && scope !== "all") {
       return null;
     }
     return taskMessage(task);
@@ -1138,9 +1250,9 @@
       clearTimeout(bubbleTimer);
       bubbleDeadline = 0;
     }
-    const bubblePreset = getBubbleSizePreset();
+    const bubbleDims = getBubbleDimensions();
     const minBubbleWidth =
-      (expandedBubble ? bubblePreset.expandedWidth : bubblePreset.width) + 8;
+      (expandedBubble ? bubbleDims.expandedWidth : bubbleDims.width) + 8;
     if ((parseFloat(root.style.width) || 0) < minBubbleWidth) {
       root.style.width = `${minBubbleWidth}px`;
     }
@@ -1759,6 +1871,10 @@
       [...expandedMessages],
       data.available,
       settings.maxTasks,
+      persona.preset,
+      persona.callName,
+      persona.emojiMode,
+      persona.summaryStates,
       window.petI18n.locale,
     ]);
     if (nextKey === renderKey) return;
@@ -2004,6 +2120,39 @@
       data = result.activity;
       if (typeof result.summariesEnabled === "boolean") {
         summariesEnabled = result.summariesEnabled;
+      }
+      if (result.persona) {
+        const nextPersona = personaCopy?.normalize
+          ? personaCopy.normalize(result.persona)
+          : result.persona;
+        if (JSON.stringify(nextPersona) !== JSON.stringify(persona)) {
+          persona = nextPersona;
+          renderKey = "";
+          bubbleKey = "";
+        }
+      }
+      if (result.widgetSettings) {
+        const nextWidgetSettings = normalizeClientSettings(
+          result.widgetSettings,
+        );
+        if (
+          JSON.stringify(nextWidgetSettings) !==
+          JSON.stringify(committedSettings)
+        ) {
+          committedSettings = normalizeClientSettings(nextWidgetSettings);
+          if (viewMode === "settings") {
+            settings = normalizeClientSettings({
+              ...nextWidgetSettings,
+              width: settings.width,
+              height: settings.height,
+              maxTasks: settings.maxTasks,
+            });
+            applySettings(settings);
+          } else {
+            settings = nextWidgetSettings;
+            fillSettings();
+          }
+        }
       }
       const previousScale = scale;
       scale = Number.isFinite(result.petScale)
@@ -2365,8 +2514,8 @@
     expandedBubble = !expandedBubble;
     $("bubble").classList.toggle("expanded", expandedBubble);
     if (expandedBubble) {
-      const bubblePreset = getBubbleSizePreset();
-      root.style.width = `${Math.max(parseFloat(root.style.width) || 0, bubblePreset.expandedWidth + 8)}px`;
+      const bubbleDims = getBubbleDimensions();
+      root.style.width = `${Math.max(parseFloat(root.style.width) || 0, bubbleDims.expandedWidth + 8)}px`;
     }
     $("bubble-expand").textContent = expandedBubble
       ? t("widget.bubble.collapse")
@@ -2670,8 +2819,16 @@
     setView(viewMode === "settings" ? returnViewFromSettings : "settings"),
   );
   $("display-settings").addEventListener("input", () => {
-    if ($("display-settings").checkValidity())
-      applySettings(readSettingsForm());
+    if ($("display-settings").checkValidity()) {
+      settings = normalizeClientSettings(readSettingsForm());
+      applySettings(settings);
+    }
+  });
+  $("display-settings").addEventListener("change", () => {
+    if ($("display-settings").checkValidity()) {
+      settings = normalizeClientSettings(readSettingsForm());
+      applySettings(settings);
+    }
   });
   async function saveSettings(value) {
     if (savingSettings) return;
@@ -2679,10 +2836,20 @@
     $("save-display-settings").disabled = $("reset-display-settings").disabled =
       true;
     try {
+      const latestRaw = await bridge
+        .invoke("pet.widget.settings")
+        .catch(() => committedSettings);
+      const latest = normalizeClientSettings(latestRaw);
+      const nextPayload = normalizeClientSettings({
+        ...latest,
+        width: value?.width ?? settings.width,
+        height: value?.height ?? settings.height,
+        maxTasks: value?.maxTasks ?? settings.maxTasks,
+      });
       settings = normalizeClientSettings(
-        await bridge.invoke("pet.widget.saveSettings", value),
+        await bridge.invoke("pet.widget.saveSettings", nextPayload),
       );
-      committedSettings = { ...settings };
+      committedSettings = normalizeClientSettings(settings);
       fillSettings();
       render();
       say(
@@ -2694,7 +2861,7 @@
         { autoHideMs: 2800 },
       );
     } catch {
-      settings = { ...committedSettings };
+      settings = normalizeClientSettings(committedSettings);
       fillSettings();
       render();
       say(
@@ -2841,7 +3008,13 @@
   });
   $("reset-display-settings").addEventListener(
     "click",
-    () => void saveSettings({ ...defaults }),
+    () =>
+      void saveSettings({
+        ...committedSettings,
+        width: defaults.width,
+        height: defaults.height,
+        maxTasks: defaults.maxTasks,
+      }),
   );
   fillSettings();
   applyPetGeometry();
@@ -2851,7 +3024,7 @@
       .then((value) => {
         if (!disposed) {
           settings = normalizeClientSettings(value);
-          committedSettings = { ...settings };
+          committedSettings = normalizeClientSettings(settings);
           fillSettings();
           render();
         }
@@ -2864,6 +3037,19 @@
           "error",
         ),
       );
+    bridge
+      .invoke("pet.persona.settings")
+      .then((value) => {
+        if (!disposed && value && typeof value === "object") {
+          persona = personaCopy?.normalize
+            ? personaCopy.normalize(value)
+            : value;
+          renderKey = "";
+          bubbleKey = "";
+          render();
+        }
+      })
+      .catch(() => {});
   } else {
     say("bridge", t("widget.bridge.title"), t("widget.bridge.text"), "error");
   }
@@ -2934,9 +3120,6 @@
 
   window.addEventListener("pet-locale-changed", () => {
     Object.assign(labels, buildLabels());
-    $("bubble-size-value").textContent = t(
-      `widget.bubble.size.${settings.bubbleSize}`,
-    );
     $("bubble-title").textContent = "";
     bubbleKey = "";
     renderKey = "";

@@ -52,14 +52,16 @@
             id="display-settings-toggle"
             class="icon-button"
             type="button"
-            aria-label="Adjust panel and typography"
+            aria-label="Window settings"
             data-i18n-aria="widget.settings.toggle"
-            title="Adjust panel and typography"
+            title="Window settings"
             data-i18n-title="widget.settings.toggle"
             aria-expanded="false"
             aria-controls="display-settings"
           >
-            Aa
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h10M18 6h2M14 4v4M4 12h2M10 12h10M6 10v4M4 18h12M20 18h0M16 16v4" />
+            </svg>
           </button>
           <button
             id="close-activity"
@@ -98,109 +100,69 @@
           novalidate
           hidden
         >
-          <p class="settings-heading" data-i18n="widget.settings.heading">
-            Make it cute &amp; comfy
-          </p>
-          <div class="size-fields">
-            <label
-              ><span data-i18n="widget.width">Panel width · px</span
-              ><input
-                id="panel-width"
-                type="number"
-                min="280"
-                max="1200"
-                step="1"
-                required
-            /></label>
-            <label
-              ><span data-i18n="widget.height">Panel height · px</span
-              ><input
-                id="panel-height"
-                type="number"
-                min="240"
-                max="1000"
-                step="1"
-                required
-            /></label>
-          </div>
-          <label class="font-label" for="panel-max-tasks"
-            ><span data-i18n="widget.maxTasks">Conversations shown</span>
-            <output id="max-tasks-value">5</output></label
-          >
-          <input id="panel-max-tasks" type="range" min="1" max="20" step="1" />
-          <label class="font-label" for="panel-font-size"
-            ><span data-i18n="widget.fontSize">Text size</span>
-            <output id="font-size-value">15 px</output></label
-          >
-          <input id="panel-font-size" type="range" min="10" max="24" step="1" />
-          <label for="panel-font-family" data-i18n="widget.font.family"
-            >Font</label
-          >
-          <select id="panel-font-family">
-            <option value="pixel" data-i18n="widget.font.pixel">
-              Pixel cute
-            </option>
-            <option value="cute" data-i18n="widget.font.cute">
-              KuaiLe cute
-            </option>
-            <option value="hand" data-i18n="widget.font.hand">
-              Marker hand
-            </option>
-            <option value="sans" data-i18n="widget.font.sans">
-              Sans serif
-            </option>
-            <option value="system" data-i18n="widget.font.system">
-              System font
-            </option>
-          </select>
-          <p
-            id="font-preview"
-            class="font-preview"
-            data-i18n="widget.font.preview"
-          >
-            🐾 Tiny pet, cozy chats · 123
-          </p>
-          <section class="settings-section bubble-settings-section">
-            <label for="panel-bubble-scope" data-i18n="widget.bubble.scope"
-              >Bubble live updates</label
-            >
-            <select id="panel-bubble-scope">
-              <option value="quiet" data-i18n="widget.bubble.scope.quiet">
-                Quiet · results &amp; alerts only
-              </option>
-              <option value="summary" data-i18n="widget.bubble.scope.summary">
-                Gentle · pet progress notes (Recommended)
-              </option>
-              <option
-                value="milestones"
-                data-i18n="widget.bubble.scope.milestones"
-              >
-                Balanced · key progress
-              </option>
-              <option value="all" data-i18n="widget.bubble.scope.all">
-                Full live · every step &amp; tool
-              </option>
-            </select>
-            <label class="font-label" for="panel-bubble-size"
-              ><span data-i18n="widget.bubble.size">Bubble size</span>
-              <output id="bubble-size-value">Medium</output></label
-            >
-            <input
-              id="panel-bubble-size"
-              type="range"
-              min="1"
-              max="5"
-              step="1"
-            />
-            <div class="bubble-size-ticks" aria-hidden="true">
-              <span data-i18n="widget.bubble.size.small">Smaller</span>
-              <span data-i18n="widget.bubble.size.large">Larger</span>
+          <div class="settings-scroll">
+            <div class="size-fields">
+              <label
+                ><span data-i18n="widget.width">Panel width · px</span
+                ><input
+                  id="panel-width"
+                  type="number"
+                  min="280"
+                  max="1200"
+                  step="1"
+                  required
+              /></label>
+              <label
+                ><span data-i18n="widget.height">Panel height · px</span
+                ><input
+                  id="panel-height"
+                  type="number"
+                  min="240"
+                  max="1000"
+                  step="1"
+                  required
+              /></label>
             </div>
-          </section>
-          <p class="settings-help" data-i18n="widget.settings.help">
-            Text size also applies to pet bubbles. Shows only your latest
-            conversations up to the chosen count.
-          </p>
+            <label class="font-label" for="panel-max-tasks"
+              ><span data-i18n="widget.maxTasks">Conversations shown</span>
+              <output id="max-tasks-value">5</output></label
+            >
+            <input id="panel-max-tasks" type="range" min="1" max="20" step="1" />
+
+            <section id="hidden-sessions-box" class="settings-section" hidden>
+              <div class="settings-section-head">
+                <span id="hidden-sessions-title"></span>
+                <button
+                  id="restore-all-hidden"
+                  type="button"
+                  class="link-button"
+                  data-i18n="widget.hidden.restoreAll"
+                >
+                  Restore all
+                </button>
+              </div>
+              <div id="hidden-sessions-list" class="hidden-sessions-list"></div>
+            </section>
+
+            <p
+              class="settings-redirect-note"
+              data-i18n="widget.settings.managedInSidebar"
+            >
+              Themes, fonts, and floating bubble settings are unified under Pet Market → Settings.
+            </p>
+
+            <section class="settings-section settings-danger">
+              <button
+                id="hide-pet-button"
+                type="button"
+                class="danger-soft-button"
+                data-i18n="widget.hidePet"
+              >
+                Hide floating pet
+              </button>
+            </section>
+          </div>
+
           <div class="settings-actions">
             <button
               id="reset-display-settings"
@@ -219,32 +181,6 @@
               Save settings
             </button>
           </div>
-
-          <section id="hidden-sessions-box" class="settings-section" hidden>
-            <div class="settings-section-head">
-              <span id="hidden-sessions-title"></span>
-              <button
-                id="restore-all-hidden"
-                type="button"
-                class="link-button"
-                data-i18n="widget.hidden.restoreAll"
-              >
-                Restore all
-              </button>
-            </div>
-            <div id="hidden-sessions-list" class="hidden-sessions-list"></div>
-          </section>
-
-          <section class="settings-section settings-danger">
-            <button
-              id="hide-pet-button"
-              type="button"
-              class="danger-soft-button"
-              data-i18n="widget.hidePet"
-            >
-              Hide floating pet
-            </button>
-          </section>
         </form>
 
         <div
@@ -287,7 +223,7 @@
                   class="primary-button"
                   data-i18n="widget.send"
                 >
-                  Send ↗
+                  Send
                 </button>
               </div>
             </form>
@@ -437,6 +373,7 @@
       </div>
     </main>
     <script src="i18n.js"></script>
+    <script src="appearance.js"></script>
     <script src="markdown.js"></script>
     <script src="widget.js"></script>
   </body>

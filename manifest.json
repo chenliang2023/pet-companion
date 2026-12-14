@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.pet-companion",
   "name": "Pixel Pet Companion",
-  "version": "2.5.8",
+  "version": "2.7.1",
   "description": "Browse community pixel pets and keep one in a floating companion window.",
   "author": "Local",
   "engines": {
@@ -25,7 +25,7 @@
     "creative",
     "productivity"
   ],
-  "changelog": "2.5.8: Harden stability across host IPC, polling, window geometry, memory, and focus shortcuts — add per-call host timeouts, stale-while-revalidate grace window, active pet metadata cache, AbortSignal/lingering cap for summary queue, Windows rename retries, async ZIP inflate, NaN/Infinity & hostMinWidth ratchet guards, drag resizeTo throttling, Ctrl+W/Alt+F4 close protection, and cropped local pet thumbnails.",
+  "changelog": "2.7.1: Center companion dock pet sprite cleanly without bottom-right overflow clipping, consolidate all theme/typography/palette/bubble controls into Sidebar Settings with automatic live sync (removing duplicate controls from the floating panel, which now holds only window geometry, max tasks, hidden sessions, and Hide Pet while strictly preserving sidebar settings on save/reset), add a live 1:1 Floating Bubble preview stage in Sidebar Bubble & Alerts with real-time width/height/clipping preview and sample scope copy, and reorder Floating Bubble above AI Summary with automatic summary-trigger narrowing when Quiet/Smart bubble modes are selected.",
   "main": "main.js",
   "net": {
     "domains": [

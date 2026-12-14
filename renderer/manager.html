@@ -9,165 +9,101 @@
   </head>
   <body>
     <main class="app-shell">
-      <header class="topbar">
-        <div class="brand">
-          <svg
-            class="brand-icon"
-            viewBox="0 0 32 32"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M5 10h6v4h10v-4h6v15h-4v4H9v-4H5z" fill="currentColor" />
-            <path d="M5 6h5v4H5zm17 0h5v4h-5z" fill="#F5A6C0" />
-            <path d="M10 17h3v3h-3zm9 0h3v3h-3z" fill="var(--surface)" />
-            <path d="M14 22h4v2h-4z" fill="#F5A6C0" />
-          </svg>
-          <h1 data-i18n="app.name">Pixel Pets</h1>
-        </div>
-        <span class="topbar-note" data-i18n="app.tagline"
-          >A tiny companion for every day</span
-        >
-      </header>
-
       <section
-        class="companion-card"
+        class="companion-dock"
         aria-label="Current pet and widget controls"
         data-i18n-aria="manager.companion"
       >
-        <div class="active-stage" aria-hidden="true">
-          <span
-            id="active-status-pill"
-            class="active-status-badge"
-            data-i18n="manager.empty.status"
-            >No pet selected yet</span
-          >
+        <div class="dock-stage" aria-hidden="true">
           <div class="pet-ground"></div>
           <div id="active-sprite" class="active-sprite" hidden></div>
           <div id="active-fallback" class="active-fallback">
             <i></i><b></b><em></em>
           </div>
         </div>
-        <div class="companion-body">
-          <div class="active-companion">
-            <div class="active-meta">
-              <strong id="active-pet-name" class="active-pet-name"
-                >Meet your new friend</strong
-              >
-              <p
-                id="active-pet-sub"
-                class="active-pet-sub"
-                data-i18n="manager.empty.sub"
-              >
-                Visit the catalog to find a little friend.
-              </p>
-            </div>
-            <button
-              id="open-widget"
-              type="button"
-              class="widget-shortcut"
-              title="Show floating pet"
-              data-i18n-title="manager.open.title"
+        <div class="dock-meta">
+          <div class="dock-title-row">
+            <strong id="active-pet-name" class="active-pet-name"
+              >Waiting for a buddy</strong
             >
-              <span data-i18n="manager.open">Show pet</span>
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M7 17 17 7M7 7h10v10" />
-              </svg>
-            </button>
+            <span
+              id="active-status-pill"
+              class="active-status-badge is-empty"
+              data-i18n="manager.empty.status"
+              >Not selected</span
+            >
           </div>
-          <section id="scale-section" class="scale-section">
-            <label class="scale-heading" for="pet-scale"
-              ><span data-i18n="manager.scale">Pet size</span
-              ><output id="pet-scale-value" for="pet-scale"
-                >1.00×</output
-              ></label
-            >
-            <input
-              id="pet-scale"
-              type="range"
-              min="0.75"
-              max="1.25"
-              step="0.01"
-              value="1"
-            />
-            <div class="scale-ticks" aria-hidden="true">
-              <span data-i18n="manager.scale.small">Small 0.75×</span
-              ><span data-i18n="manager.scale.large">Large 1.25×</span>
-            </div>
-          </section>
-          <details class="summary-settings">
-            <summary>
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M8 4h8l4 4v12H4V4h4zm8 0v5h4M8 13h8m-8 4h5" /></svg
-              ><span data-i18n="manager.summary.settings"
-                >Task summary settings</span
-              ><svg
-                class="ui-icon summary-chevron"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path d="m9 5 7 7-7 7" />
-              </svg>
-            </summary>
-            <div class="summary-fields">
-              <label class="summary-switch"
-                ><span data-i18n="manager.summary.enabled"
-                  >Summarize progress and completion</span
-                ><input
-                  id="summary-enabled"
-                  type="checkbox"
-                  role="switch"
-                  checked
-                  disabled
-              /></label>
-              <label
-                ><span data-i18n="manager.summary.model">Summary model</span>
-                <select id="summary-model" disabled></select
-              ></label>
-              <label
-                ><span data-i18n="manager.summary.thinking"
-                  >Thinking effort</span
-                >
-                <select id="summary-thinking" disabled></select
-              ></label>
-              <p data-i18n="manager.summary.note">
-                A short excerpt from this turn is sent to the selected model.
-                This may use your quota.
-              </p>
-              <p id="summary-feedback" role="status" hidden></p>
-            </div>
-          </details>
+          <p
+            id="active-pet-sub"
+            class="active-pet-sub"
+            data-i18n="manager.empty.sub"
+          >
+            Browse the market to choose a companion.
+          </p>
         </div>
+        <button
+          id="open-widget"
+          type="button"
+          class="widget-shortcut"
+          title="Open floating pet"
+          data-i18n-title="manager.open.title"
+        >
+          <span data-i18n="manager.open">Open pet</span>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 17 17 7M7 7h10v10" />
+          </svg>
+        </button>
       </section>
 
-      <section
-        class="library-controls"
-        aria-label="Pet catalog"
-        data-i18n-aria="manager.library.aria"
+      <nav
+        class="main-tabs"
+        aria-label="Catalog views"
+        data-i18n-aria="manager.tabs.aria"
       >
-        <nav
-          class="tabs"
-          aria-label="Catalog views"
-          data-i18n-aria="manager.tabs.aria"
+        <button
+          type="button"
+          class="tab active"
+          data-tab="market"
+          aria-pressed="true"
         >
-          <button
-            type="button"
-            class="tab active"
-            data-tab="market"
-            aria-pressed="true"
-          >
-            <span data-i18n="manager.market">Community catalog</span>
-            <span id="market-count" class="tab-badge">…</span>
-          </button>
-          <button
-            type="button"
-            class="tab"
-            data-tab="library"
-            aria-pressed="false"
-          >
-            <span data-i18n="manager.library">My pets</span>
-            <span id="library-count" class="tab-badge">0</span>
-          </button>
-        </nav>
+          <span data-i18n="manager.tab.market">Catalog</span>
+          <span id="market-count" class="tab-badge">…</span>
+        </button>
+        <button
+          type="button"
+          class="tab"
+          data-tab="library"
+          aria-pressed="false"
+        >
+          <span data-i18n="manager.tab.library">My pets</span>
+          <span id="library-count" class="tab-badge">0</span>
+        </button>
+        <button
+          type="button"
+          class="tab"
+          data-tab="settings"
+          aria-pressed="false"
+        >
+          <span data-i18n="manager.tab.settings">Settings</span>
+        </button>
+      </nav>
+
+      <div id="catalog-view" class="catalog-view">
+        <section id="scale-section" class="scale-section" hidden>
+          <label class="scale-heading" for="pet-scale">
+            <span data-i18n="manager.scale">Pet size</span>
+            <output id="pet-scale-value" for="pet-scale">1.00×</output>
+          </label>
+          <input
+            id="pet-scale"
+            type="range"
+            min="0.75"
+            max="1.25"
+            step="0.01"
+            value="1"
+          />
+        </section>
+
         <div class="toolbar">
           <label class="searchbox">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -179,19 +115,29 @@
               type="search"
               aria-label="Search by name, author, or ID"
               data-i18n-aria="manager.search.aria"
-              placeholder="Find a pet you love…"
+              placeholder="Search pets by name or author…"
               data-i18n-placeholder="manager.search.placeholder"
               autocomplete="off"
             />
             <kbd aria-hidden="true">/</kbd>
           </label>
+          <select
+            id="catalog-page-size"
+            class="page-size-select"
+            aria-label="Pets per page"
+          >
+            <option value="12">12 / page</option>
+            <option value="16">16 / page</option>
+            <option value="24">24 / page</option>
+          </select>
+          <span id="result-count" class="result-count"></span>
           <button
             id="refresh"
             type="button"
             class="refresh refresh-icon"
-            title="Refresh catalog"
+            title="Refresh"
             data-i18n-title="manager.refresh.title"
-            aria-label="Refresh catalog"
+            aria-label="Refresh"
             data-i18n-aria="manager.refresh.title"
           >
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -199,52 +145,496 @@
             </svg>
           </button>
         </div>
-      </section>
 
-      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+        <div id="notice" class="notice" role="status" aria-live="polite"></div>
 
-      <div class="section-label">
-        <h2 id="list-title" data-i18n="manager.list.market">
-          Meet new friends
-        </h2>
-        <span id="result-count" class="result-count"></span>
+        <section
+          id="pet-list"
+          class="pet-grid"
+          aria-label="Pet list"
+          data-i18n-aria="manager.pets.aria"
+        ></section>
+
+        <nav
+          id="catalog-pages"
+          class="catalog-pages"
+          aria-label="Catalog pages"
+          data-i18n-aria="manager.pages.aria"
+          hidden
+        >
+          <button
+            id="page-prev"
+            type="button"
+            class="refresh"
+            data-i18n="manager.previous"
+          >
+            Previous
+          </button>
+          <span id="page-label" class="page-label"></span>
+          <button
+            id="page-next"
+            type="button"
+            class="refresh"
+            data-i18n="manager.next"
+          >
+            Next
+          </button>
+        </nav>
       </div>
 
-      <section
-        id="pet-list"
-        class="pet-grid"
-        aria-label="Pet list"
-        data-i18n-aria="manager.pets.aria"
-      ></section>
+      <section id="settings-view" class="settings-view" hidden>
+        <nav class="settings-subtabs" aria-label="Settings sections">
+          <button
+            type="button"
+            class="settings-subtab active"
+            data-settings-tab="appearance"
+            aria-pressed="true"
+            data-i18n="manager.settings.appearance"
+          >
+            Appearance
+          </button>
+          <button
+            type="button"
+            class="settings-subtab"
+            data-settings-tab="alerts"
+            aria-pressed="false"
+            data-i18n="manager.settings.alerts"
+          >
+            Alerts &amp; Bubble
+          </button>
+          <button
+            type="button"
+            class="settings-subtab"
+            data-settings-tab="persona"
+            aria-pressed="false"
+            data-i18n="manager.settings.persona"
+          >
+            Persona
+          </button>
+        </nav>
 
-      <nav
-        id="catalog-pages"
-        class="catalog-pages"
-        aria-label="Catalog pages"
-        data-i18n-aria="manager.pages.aria"
-        hidden
-      >
-        <button
-          id="page-prev"
-          type="button"
-          class="refresh"
-          data-i18n="manager.previous"
-        >
-          Previous</button
-        ><span id="page-label" class="page-label"></span
-        ><button
-          id="page-next"
-          type="button"
-          class="refresh"
-          data-i18n="manager.next"
-        >
-          Next
-        </button>
-      </nav>
+        <div id="settings-panel-appearance" class="settings-panel">
+          <div class="setting-card">
+            <div class="field-group">
+              <span class="field-label" data-i18n="theme.preset">Theme preset</span>
+              <div id="mgr-theme-presets" class="theme-preset-grid">
+                <button type="button" class="theme-chip active" data-preset="claude" aria-pressed="true">
+                  <span class="theme-dots" aria-hidden="true">
+                    <i style="background:#F6F2EA"></i>
+                    <i style="background:#C96442"></i>
+                    <i style="background:#2B2520"></i>
+                  </span>
+                  <span data-i18n="theme.claude">Claude</span>
+                </button>
+                <button type="button" class="theme-chip" data-preset="cream" aria-pressed="false">
+                  <span class="theme-dots" aria-hidden="true">
+                    <i style="background:#FFF9ED"></i>
+                    <i style="background:#D6883E"></i>
+                    <i style="background:#473928"></i>
+                  </span>
+                  <span data-i18n="theme.cream">Cream</span>
+                </button>
+                <button type="button" class="theme-chip" data-preset="codex" aria-pressed="false">
+                  <span class="theme-dots" aria-hidden="true">
+                    <i style="background:#F6F7F9"></i>
+                    <i style="background:#181C22"></i>
+                    <i style="background:#5F6875"></i>
+                  </span>
+                  <span data-i18n="theme.codex">Codex</span>
+                </button>
+                <button type="button" class="theme-chip" data-preset="lavender" aria-pressed="false">
+                  <span class="theme-dots" aria-hidden="true">
+                    <i style="background:#FAF6FC"></i>
+                    <i style="background:#8663B2"></i>
+                    <i style="background:#3E304C"></i>
+                  </span>
+                  <span data-i18n="theme.lavender">Lavender</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="two-col-row">
+              <label class="stack-field" for="mgr-color-mode">
+                <span data-i18n="theme.colorMode">Color mode</span>
+                <select id="mgr-color-mode">
+                  <option value="auto" data-i18n="theme.colorMode.auto">Follow host</option>
+                  <option value="light" data-i18n="theme.colorMode.light">Light</option>
+                  <option value="dark" data-i18n="theme.colorMode.dark">Dark</option>
+                </select>
+              </label>
+              <label class="stack-field" for="mgr-font-family">
+                <span data-i18n="widget.font.family">Font</span>
+                <select id="mgr-font-family">
+                  <option value="serif" data-i18n="widget.font.serif">Claude Editorial Serif</option>
+                  <option value="hand" data-i18n="widget.font.hand">LXGW Marker Gothic</option>
+                  <option value="system" data-i18n="widget.font.system">System font</option>
+                  <option value="custom" data-i18n="widget.font.custom">Custom local font</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="mgr-custom-font-row" class="custom-font-row" hidden>
+              <input
+                id="mgr-custom-font"
+                type="text"
+                maxlength="80"
+                placeholder="Type installed font name, e.g. LXGW WenKai"
+                data-i18n-placeholder="widget.font.customPlaceholder"
+                autocomplete="off"
+              />
+              <p class="field-hint" data-i18n="widget.font.customHint">
+                Type any font family name installed on this device (applied instantly).
+              </p>
+            </div>
+
+            <div class="two-col-row">
+              <div class="range-col">
+                <label class="range-head" for="mgr-font-size">
+                  <span data-i18n="widget.fontSize">Text size</span>
+                  <output id="mgr-font-size-value">13 px</output>
+                </label>
+                <input id="mgr-font-size" type="range" min="10" max="20" step="0.5" value="13" />
+              </div>
+              <div class="range-col">
+                <label class="range-head" for="mgr-font-weight">
+                  <span data-i18n="widget.fontWeight">Font weight</span>
+                  <output id="mgr-font-weight-value">400 · Regular</output>
+                </label>
+                <input id="mgr-font-weight" type="range" min="300" max="700" step="50" value="400" />
+              </div>
+            </div>
+
+            <div id="mgr-font-preview" class="font-preview-box">
+              <strong class="font-preview-title" data-i18n="widget.font.previewTitle">
+                Pet Notebook · Typography preview
+              </strong>
+              <span class="font-preview-body" data-i18n="widget.font.preview">
+                🐾 Tiny pet, crisp chats · Read 123 ABC clearly ✨
+              </span>
+            </div>
+          </div>
+
+          <details class="advanced-fold">
+            <summary>
+              <span data-i18n="manager.settings.advanced">Advanced typography &amp; palette</span>
+              <svg class="ui-icon summary-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m9 5 7 7-7 7" />
+              </svg>
+            </summary>
+            <div class="advanced-fold-body">
+              <div class="two-col-row">
+                <div class="range-col">
+                  <label class="range-head" for="mgr-line-height">
+                    <span data-i18n="widget.lineHeight">Line height</span>
+                    <output id="mgr-line-height-value">1.55×</output>
+                  </label>
+                  <input id="mgr-line-height" type="range" min="1.25" max="1.95" step="0.05" value="1.55" />
+                </div>
+                <div class="range-col">
+                  <label class="range-head" for="mgr-letter-spacing">
+                    <span data-i18n="widget.letterSpacing">Letter spacing</span>
+                    <output id="mgr-letter-spacing-value">0.00 em</output>
+                  </label>
+                  <input id="mgr-letter-spacing" type="range" min="-0.02" max="0.08" step="0.01" value="0" />
+                </div>
+              </div>
+
+              <label class="stack-field" for="mgr-radius-style">
+                <span data-i18n="theme.radiusStyle">Corner style</span>
+                <select id="mgr-radius-style">
+                  <option value="auto" data-i18n="theme.radius.auto">Theme default</option>
+                  <option value="sharp" data-i18n="theme.radius.sharp">Crisp</option>
+                  <option value="soft" data-i18n="theme.radius.soft">Soft</option>
+                  <option value="round" data-i18n="theme.radius.round">Rounded</option>
+                </select>
+              </label>
+
+              <div class="palette-box">
+                <div class="palette-head">
+                  <label class="summary-switch inline-switch">
+                    <span data-i18n="theme.customColors.enable">Enable custom palette</span>
+                    <input id="mgr-custom-colors-enabled" type="checkbox" role="switch" />
+                  </label>
+                  <button
+                    id="mgr-reset-palette"
+                    type="button"
+                    class="text-link-btn"
+                    data-i18n="theme.customColors.reset"
+                  >
+                    Reset palette
+                  </button>
+                </div>
+                <div id="mgr-custom-colors-grid" class="color-grid" hidden>
+                  <label class="color-item" data-color-key="paper">
+                    <span data-i18n="theme.color.paper">Canvas</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="paper" />
+                      <input type="text" maxlength="7" data-color-hex="paper" placeholder="#F6F2EA" />
+                    </div>
+                  </label>
+                  <label class="color-item" data-color-key="surface">
+                    <span data-i18n="theme.color.surface">Card / Bubble</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="surface" />
+                      <input type="text" maxlength="7" data-color-hex="surface" placeholder="#FCFBF7" />
+                    </div>
+                  </label>
+                  <label class="color-item" data-color-key="ink">
+                    <span data-i18n="theme.color.ink">Primary text</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="ink" />
+                      <input type="text" maxlength="7" data-color-hex="ink" placeholder="#2B2520" />
+                    </div>
+                  </label>
+                  <label class="color-item" data-color-key="muted">
+                    <span data-i18n="theme.color.muted">Muted text</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="muted" />
+                      <input type="text" maxlength="7" data-color-hex="muted" placeholder="#756B60" />
+                    </div>
+                  </label>
+                  <label class="color-item" data-color-key="accent">
+                    <span data-i18n="theme.color.accent">Accent</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="accent" />
+                      <input type="text" maxlength="7" data-color-hex="accent" placeholder="#C96442" />
+                    </div>
+                  </label>
+                  <label class="color-item" data-color-key="line">
+                    <span data-i18n="theme.color.line">Border</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="line" />
+                      <input type="text" maxlength="7" data-color-hex="line" placeholder="#E5DDD0" />
+                    </div>
+                  </label>
+                  <label class="color-item" data-color-key="accentSoft">
+                    <span data-i18n="theme.color.accentSoft">User bubble</span>
+                    <div class="color-inputs">
+                      <input type="color" data-color-picker="accentSoft" />
+                      <input type="text" maxlength="7" data-color-hex="accentSoft" placeholder="#F5E5DC" />
+                    </div>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div class="accordion-actions accordion-actions-split">
+            <span class="auto-sync-hint" data-i18n="theme.autoSyncHint">
+              Changes save &amp; sync automatically
+            </span>
+            <button id="mgr-reset-appearance" type="button" class="quiet-pill-btn" data-i18n="theme.reset">
+              Reset
+            </button>
+          </div>
+          <p id="mgr-appearance-feedback" class="accordion-feedback" role="status" hidden></p>
+        </div>
+
+        <div id="settings-panel-alerts" class="settings-panel" hidden>
+          <div class="setting-card bubble-settings-card">
+            <div class="card-group-head">
+              <span class="card-group-title" data-i18n="manager.settings.bubbleGroup">Floating Bubble</span>
+              <button id="mgr-reset-bubble" type="button" class="text-link-btn" data-i18n="manager.bubble.reset">
+                Reset size
+              </button>
+            </div>
+
+            <div class="bubble-live-stage">
+              <div class="bubble-stage-bar">
+                <span class="bubble-stage-label" data-i18n="manager.bubble.previewLabel">Live bubble preview</span>
+                <output id="mgr-bubble-dims" class="bubble-stage-dims">200 × 108 px</output>
+              </div>
+              <div id="mgr-bubble-stage-canvas" class="bubble-stage-canvas">
+                <div id="mgr-bubble-preview" class="preview-bubble" data-state="working">
+                  <div class="preview-bubble-head">
+                    <span id="mgr-bubble-preview-state" class="preview-bubble-state">Running</span>
+                    <span class="preview-bubble-close" aria-hidden="true">×</span>
+                  </div>
+                  <div id="mgr-bubble-preview-content" class="preview-bubble-content">
+                    <strong id="mgr-bubble-preview-title" class="preview-bubble-title">Refactor session sync</strong>
+                    <p id="mgr-bubble-preview-text" class="preview-bubble-text"></p>
+                  </div>
+                  <div id="mgr-bubble-preview-footer" class="preview-bubble-footer">
+                    <button id="mgr-bubble-preview-expand" type="button" class="preview-bubble-btn" hidden>Expand</button>
+                    <span class="preview-bubble-link" data-i18n="widget.viewTask">Open</span>
+                  </div>
+                </div>
+                <div class="preview-bubble-pet-wrap" aria-hidden="true">
+                  <div class="preview-bubble-pet-ground"></div>
+                  <div id="mgr-bubble-preview-sprite" class="preview-bubble-sprite" hidden></div>
+                  <div id="mgr-bubble-preview-fallback" class="preview-bubble-fallback">
+                    <i></i><b></b><em></em>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <label class="stack-field" for="mgr-bubble-scope">
+              <span data-i18n="manager.summary.bubbleScope">Bubble live range</span>
+              <select id="mgr-bubble-scope">
+                <option value="quiet" data-i18n="widget.bubble.scope.quiet">Quiet · results &amp; confirmations only</option>
+                <option value="summary" data-i18n="widget.bubble.scope.summary">Smart · milestone &amp; stage notes (Recommended)</option>
+                <option value="all" data-i18n="widget.bubble.scope.all">Live · every step, tool &amp; thought</option>
+              </select>
+            </label>
+            <div class="two-col-row">
+              <div class="range-col">
+                <label class="range-head" for="mgr-bubble-width">
+                  <span data-i18n="widget.bubble.width">Bubble width</span>
+                  <output id="mgr-bubble-width-value">200 px</output>
+                </label>
+                <input id="mgr-bubble-width" type="range" min="140" max="360" step="10" value="200" />
+              </div>
+              <div class="range-col">
+                <label class="range-head" for="mgr-bubble-height">
+                  <span data-i18n="widget.bubble.height">Bubble max height</span>
+                  <output id="mgr-bubble-height-value">108 px</output>
+                </label>
+                <input id="mgr-bubble-height" type="range" min="56" max="320" step="8" value="108" />
+              </div>
+            </div>
+            <p id="mgr-bubble-feedback" class="accordion-feedback" role="status" hidden></p>
+          </div>
+
+          <div class="setting-card summary-fields">
+            <span class="card-group-title" data-i18n="manager.settings.aiGroup">AI Summary</span>
+            <label class="summary-switch">
+              <span data-i18n="manager.summary.enabled">Generate status-aware notes with AI</span>
+              <input id="summary-enabled" type="checkbox" role="switch" checked disabled />
+            </label>
+            <p id="summary-disabled-hint" class="field-hint" data-i18n="manager.summary.disabledHint" hidden>
+              AI summaries are paused. Desktop bubble and task list will show concise status messages directly.
+            </p>
+            <div id="summary-controls-body" class="summary-controls-body">
+              <div class="two-col-row">
+                <label class="stack-field" for="summary-model">
+                  <span data-i18n="manager.summary.model">Summary model</span>
+                  <select id="summary-model" disabled></select>
+                </label>
+                <label class="stack-field" for="summary-thinking">
+                  <span data-i18n="manager.summary.thinking">Thinking effort</span>
+                  <select id="summary-thinking" disabled></select>
+                </label>
+              </div>
+              <label class="stack-field" for="summary-states">
+                <span data-i18n="manager.summary.states">AI summary trigger</span>
+                <select id="summary-states">
+                  <option value="batched" data-i18n="manager.summary.states.batched">Batched milestones · every N steps (Recommended)</option>
+                  <option value="all" data-i18n="manager.summary.states.all">Every step</option>
+                  <option value="important" data-i18n="manager.summary.states.important">Key moments only</option>
+                  <option value="completed" data-i18n="manager.summary.states.completed">Completed only</option>
+                </select>
+              </label>
+              <label id="summary-batch-row" class="stack-field" for="summary-batch-size">
+                <span data-i18n="manager.summary.batchSize">Summarize every</span>
+                <select id="summary-batch-size">
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="5">5</option>
+                  <option value="8">8</option>
+                </select>
+              </label>
+              <p id="summary-scope-hint" class="field-hint"></p>
+              <p class="field-hint" data-i18n="manager.summary.note">
+                Sends bounded public context to the selected model.
+              </p>
+            </div>
+            <p id="summary-feedback" role="status" hidden></p>
+          </div>
+        </div>
+
+        <div id="settings-panel-persona" class="settings-panel" hidden>
+          <div class="setting-card">
+            <div class="field-group">
+              <span class="field-label" data-i18n="persona.preset">Persona template</span>
+              <div id="mgr-persona-presets" class="pill-choice-row">
+                <button type="button" class="choice-pill active" data-persona-preset="cute" aria-pressed="true" data-i18n="persona.preset.cute">Cozy Pet</button>
+                <button type="button" class="choice-pill" data-persona-preset="butler" aria-pressed="false" data-i18n="persona.preset.butler">Butler</button>
+                <button type="button" class="choice-pill" data-persona-preset="engineer" aria-pressed="false" data-i18n="persona.preset.engineer">Engineer</button>
+                <button type="button" class="choice-pill" data-persona-preset="tsundere" aria-pressed="false" data-i18n="persona.preset.tsundere">Witty Buddy</button>
+                <button type="button" class="choice-pill" data-persona-preset="custom" aria-pressed="false" data-i18n="persona.preset.custom">Custom</button>
+              </div>
+            </div>
+
+            <div class="two-col-row">
+              <label class="stack-field" for="mgr-call-name">
+                <span data-i18n="persona.callName">Call me</span>
+                <input
+                  id="mgr-call-name"
+                  type="text"
+                  maxlength="24"
+                  placeholder="e.g. Boss / Alex (blank = neutral)"
+                  data-i18n-placeholder="persona.callName.placeholder"
+                  autocomplete="off"
+                />
+              </label>
+              <label class="stack-field" for="mgr-emoji-mode">
+                <span data-i18n="persona.emoji">Emoji</span>
+                <select id="mgr-emoji-mode">
+                  <option value="auto" data-i18n="persona.emoji.auto">Auto</option>
+                  <option value="on" data-i18n="persona.emoji.on">On</option>
+                  <option value="off" data-i18n="persona.emoji.off">Off</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label" data-i18n="persona.style">Summary style</span>
+              <div id="mgr-summary-styles" class="pill-choice-row">
+                <button type="button" class="choice-pill active" data-summary-style="brief" aria-pressed="true" data-i18n="persona.style.brief">One-liner</button>
+                <button type="button" class="choice-pill" data-summary-style="bullets" aria-pressed="false" data-i18n="persona.style.bullets">Key points</button>
+                <button type="button" class="choice-pill" data-summary-style="casual" aria-pressed="false" data-i18n="persona.style.casual">Casual chat</button>
+                <button type="button" class="choice-pill" data-summary-style="detailed" aria-pressed="false" data-i18n="persona.style.detailed">Detailed</button>
+                <button type="button" class="choice-pill" data-summary-style="custom" aria-pressed="false" data-i18n="persona.style.custom">Follow prompt</button>
+              </div>
+            </div>
+
+            <label class="stack-field" for="mgr-custom-prompt">
+              <span data-i18n="persona.customPrompt">Custom style prompt</span>
+              <textarea
+                id="mgr-custom-prompt"
+                rows="3"
+                maxlength="2000"
+                placeholder="Describe persona tone, quirks, or summary focus…"
+                data-i18n-placeholder="persona.customPrompt.placeholder"
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="persona-preview-card">
+            <div class="persona-preview-head">
+              <span class="persona-preview-label" data-i18n="persona.preview">Sample preview</span>
+              <div class="persona-preview-controls">
+                <select id="mgr-preview-state" aria-label="Preview state">
+                  <option value="completed" data-i18n="persona.preview.state.completed">Completed</option>
+                  <option value="working" data-i18n="persona.preview.state.working">Working</option>
+                  <option value="waiting" data-i18n="persona.preview.state.waiting">Waiting</option>
+                  <option value="error" data-i18n="persona.preview.state.error">Error</option>
+                </select>
+                <button id="mgr-run-preview" type="button" class="quiet-pill-btn" data-i18n="persona.preview.run">
+                  Run model preview
+                </button>
+              </div>
+            </div>
+            <p id="mgr-persona-preview"></p>
+            <span id="mgr-preview-meta" class="persona-preview-meta"></span>
+          </div>
+
+          <div class="accordion-actions">
+            <button id="mgr-reset-persona" type="button" class="quiet-pill-btn" data-i18n="persona.reset">
+              Reset
+            </button>
+            <button id="mgr-save-persona" type="button" class="primary-button compact-btn" data-i18n="persona.save">
+              Save persona
+            </button>
+          </div>
+          <p id="mgr-persona-feedback" class="accordion-feedback" role="status" hidden></p>
+        </div>
+      </section>
 
       <footer class="footer">
-        <span data-i18n="manager.footer.local">Pets are stored locally</span
-        ><span data-i18n="manager.footer.source">Catalog by codex-pets.net</span>
+        <span data-i18n="manager.footer.local">Stored on this device</span>
+        <span data-i18n="manager.footer.source">Catalog by codex-pets.net</span>
       </footer>
     </main>
 
@@ -262,7 +652,8 @@
           class="detail-category"
           data-i18n="manager.market"
           >Community catalog</span
-        ><button
+        >
+        <button
           id="detail-close"
           type="button"
           class="detail-close"
@@ -320,7 +711,7 @@
           hidden
           data-i18n="manager.active.indicator"
         >
-          ✓ Keeping you company
+          ✓ Active companion
         </p>
         <button
           id="import-button"
@@ -370,11 +761,12 @@
           </div>
         </div>
         <p class="detail-footnote" data-i18n="manager.detail.footnote">
-          Assets stay on this device. Pet packages are never executed.
+          Assets stay on this device. Pet packages never execute code.
         </p>
       </div>
     </aside>
     <script src="i18n.js"></script>
+    <script src="appearance.js"></script>
     <script src="manager.js"></script>
   </body>
 </html>

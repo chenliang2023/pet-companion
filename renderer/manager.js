@@ -1,10 +1,13 @@
 (() => {
   const bridge = window.pluginBridge;
+  const appearance = window.petAppearance;
+  const personaCopy = window.petPersonaCopy;
   const $ = id => document.getElementById(id);
   const t = (key, values) => window.petI18n.t(key, values);
 
   const state = {
     tab: 'market',
+    settingsTab: 'appearance',
     query: '',
     catalog: [],
     library: [],
@@ -34,12 +37,71 @@
   let detailOpener = null;
 
   const posters = new Map();
+  const posterInFlight = new Map();
+  const posterQueue = [];
+  let posterActive = 0;
+  const POSTER_CONCURRENCY = 4;
   const activeSprites = new Map();
   const localThumbnails = new Map();
   let renderedActiveSpriteId = null;
+  let pageSize = 12;
+  let bubblePreviewExpanded = false;
+  let bubblePreviewRaf = 0;
+  let bubbleResizeObserver = null;
+  let appearanceAutoSaveTimer = 0;
+  let appearanceEditRevision = 0;
+  let appearanceSaveQueue = Promise.resolve();
+  let autoNarrowedFromState = null;
+  const feedbackTimers = new WeakMap();
   const MAX_ACTIVE_SPRITES_CACHE = 4;
   const MAX_LOCAL_THUMBS_CACHE = 48;
-  const MAX_POSTERS_CACHE = 48;
+  const MAX_POSTERS_CACHE = 72;
+
+  function pumpPosterQueue() {
+    while (posterActive < POSTER_CONCURRENCY && posterQueue.length) {
+      const job = posterQueue.shift();
+      if (!job.target.isConnected) {
+        job.resolve(null);
+        continue;
+      }
+      if (posters.has(job.poster)) {
+        job.resolve(posters.get(job.poster));
+        continue;
+      }
+      if (posterInFlight.has(job.poster)) {
+        posterInFlight.get(job.poster).then(job.resolve);
+        continue;
+      }
+      posterActive++;
+      const promise = invoke('pet.site.poster', { id: job.id, url: job.poster })
+        .then(data => {
+          if (data) {
+            if (posters.size >= MAX_POSTERS_CACHE) {
+              posters.delete(posters.keys().next().value);
+            }
+            posters.set(job.poster, data);
+          }
+          return data || null;
+        })
+        .catch(() => null)
+        .finally(() => {
+          posterInFlight.delete(job.poster);
+          posterActive--;
+          pumpPosterQueue();
+        });
+      posterInFlight.set(job.poster, promise);
+      promise.then(job.resolve);
+    }
+  }
+
+  function enqueuePoster(id, poster, target) {
+    if (posters.has(poster)) return Promise.resolve(posters.get(poster));
+    if (posterInFlight.has(poster)) return posterInFlight.get(poster);
+    return new Promise(resolve => {
+      posterQueue.push({ id, poster, target, resolve });
+      pumpPosterQueue();
+    });
+  }
 
   function cacheActiveSprite(id, spriteData) {
     if (!id || !spriteData?.spritesheetBase64) return;
@@ -130,22 +192,15 @@
         }).catch(() => {});
         continue;
       }
-      if (!posters.has(poster)) {
-        if (posters.size >= MAX_POSTERS_CACHE) posters.delete(posters.keys().next().value);
-        posters.set(
-          poster,
-          invoke('pet.site.poster', { id, url: poster }).catch(() => {
-            posters.delete(poster);
-            return null;
-          })
-        );
-      }
-      posters.get(poster).then(data => {
+      enqueuePoster(id, poster, target).then(data => {
         if (!data || !target.isConnected) return;
         const image = document.createElement('img');
         image.alt = '';
         image.decoding = 'async';
-        image.onload = () => target.replaceChildren(image);
+        image.onload = () => {
+          if (target.isConnected) target.replaceChildren(image);
+        };
+        image.onerror = () => {};
         image.src = `data:image/webp;base64,${data}`;
       });
     }
@@ -180,8 +235,9 @@
     $('pet-scale').value = String(state.petScale);
     $('pet-scale-value').textContent = `${state.petScale.toFixed(2)}×`;
     $('pet-scale').style.setProperty('--range-progress', `${(state.petScale - .75) * 200}%`);
-    $('active-sprite').style.transform = `scale(${state.petScale})`;
-    $('active-fallback').style.transform = `scale(${state.petScale})`;
+    const previewScale = (0.9 + (state.petScale - 0.75) * 0.24).toFixed(3);
+    $('active-sprite').style.transform = `translate(-50%, -52%) scale(${previewScale})`;
+    $('active-fallback').style.transform = `translate(-50%, -44%) scale(${previewScale})`;
   }
 
   function startSpriteLoop(element, spriteData, intervalMs) {
@@ -216,11 +272,18 @@
     stopActiveSpriteLoop();
     const spriteEl = $('active-sprite');
     const fallbackEl = $('active-fallback');
+    const bubbleSpriteEl = $('mgr-bubble-preview-sprite');
+    const bubbleFallbackEl = $('mgr-bubble-preview-fallback');
     if (!spriteData?.spritesheetBase64) {
       renderedActiveSpriteId = null;
       spriteEl.hidden = true;
       spriteEl.style.backgroundImage = '';
       fallbackEl.hidden = false;
+      if (bubbleSpriteEl && bubbleFallbackEl) {
+        bubbleSpriteEl.hidden = true;
+        bubbleSpriteEl.style.backgroundImage = '';
+        bubbleFallbackEl.hidden = false;
+      }
       syncScaleUI();
       return;
     }
@@ -228,6 +291,14 @@
     spriteEl.hidden = false;
     fallbackEl.hidden = true;
     stopActivePreview = startSpriteLoop(spriteEl, spriteData, 180);
+    if (bubbleSpriteEl && bubbleFallbackEl) {
+      const rows = spriteData.version === 2 ? 11 : 9;
+      bubbleSpriteEl.style.backgroundImage = `url(data:image/webp;base64,${spriteData.spritesheetBase64})`;
+      bubbleSpriteEl.style.backgroundSize = `800% ${rows * 100}%`;
+      bubbleSpriteEl.style.backgroundPosition = '0% 0%';
+      bubbleSpriteEl.hidden = false;
+      bubbleFallbackEl.hidden = true;
+    }
     syncScaleUI();
   }
 
@@ -307,7 +378,6 @@
     posterObserver.disconnect();
     const pets = visiblePets();
 
-    $('list-title').textContent = t(state.tab === 'market' ? 'manager.list.market' : 'manager.list.library');
     $('result-count').textContent = state.query
       ? t('manager.count.match', { count: pets.length })
       : t('manager.count.page', { count: pets.length });
@@ -316,6 +386,8 @@
     }
     if (state.tab === 'market' && state.catalogError) $('result-count').textContent = pets.length ? t('manager.count.cached') : t('manager.count.failed');
 
+    $('scale-section').hidden = state.tab !== 'library';
+    $('catalog-page-size').hidden = state.tab !== 'market';
     $('catalog-pages').hidden = state.tab !== 'market' || totalPages <= 1;
     $('page-label').textContent = `${page} / ${totalPages}`;
     $('page-prev').disabled = page <= 1 || state.loading;
@@ -408,6 +480,8 @@
     $('pet-list').querySelector('.selected')?.classList.remove('selected');
     if (wasOpen) (selectedCard || detailOpener)?.focus({ preventScroll: true });
     detailOpener = null;
+    const activeCached = state.activeId ? activeSprites.get(state.activeId) : null;
+    if (activeCached?.spritesheetBase64) renderActiveSprite(activeCached);
   }
 
   function applyPreview(detail) {
@@ -417,6 +491,7 @@
 
   function showDetails(detail, isLibrary = false) {
     stopCurrentPreview();
+    stopActiveSpriteLoop();
     state.detail = detail;
     const isCurrent = isLibrary && detail.id === state.activeId;
 
@@ -478,14 +553,39 @@
     }
   }
 
+  function switchSettingsTab(subtab) {
+    state.settingsTab = subtab;
+    document.querySelectorAll('.settings-subtab').forEach(button => {
+      const active = button.dataset.settingsTab === subtab;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    $('settings-panel-appearance').hidden = subtab !== 'appearance';
+    $('settings-panel-alerts').hidden = subtab !== 'alerts';
+    $('settings-panel-persona').hidden = subtab !== 'persona';
+    if (subtab === 'alerts' && typeof renderBubblePreview === 'function') {
+      renderBubblePreview();
+    }
+  }
+
   async function switchTab(tab) {
     state.tab = tab;
     document.querySelectorAll('.tab').forEach(button => {
       button.classList.toggle('active', button.dataset.tab === tab);
       button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
     });
+    const isSettings = tab === 'settings';
+    $('catalog-view').hidden = isSettings;
+    $('settings-view').hidden = !isSettings;
+    $('scale-section').hidden = tab !== 'library';
     closeDetails();
     say('');
+    if (isSettings) {
+      if (state.settingsTab === 'alerts' && typeof renderBubblePreview === 'function') {
+        renderBubblePreview();
+      }
+      return;
+    }
     if (tab === 'library') {
       await refreshLibrary();
     } else {
@@ -502,12 +602,16 @@
     $('page-next').disabled = true;
     if (state.tab === 'market' && !state.catalogLoaded) renderList();
     try {
-      const result = await invoke('pet.site.list', { query: state.query, page: nextPage });
+      const result = await invoke('pet.site.list', { query: state.query, page: nextPage, pageSize });
       if (request !== catalogRequest) return;
       state.catalog = result.pets || [];
       state.catalogLoaded = true;
       page = result.page || 1;
       totalPages = result.totalPages || 0;
+      if (result.pageSize) {
+        pageSize = result.pageSize;
+        $('catalog-page-size').value = String(pageSize);
+      }
       $('market-count').textContent = String(result.count ?? state.catalog.length);
       if (state.tab === 'market') say('');
     } catch (error) {
@@ -528,7 +632,11 @@
     const request = ++previewRequest;
     const isLibrary = state.tab === 'library';
     state.selectedId = id;
-    renderList();
+    for (const card of $('pet-list').children) {
+      if (card.classList?.contains('pet-card')) {
+        card.classList.toggle('selected', card.dataset.id === id);
+      }
+    }
     detailOpener = Array.from($('pet-list').children).find(card => card.dataset.id === id) || null;
     say(isLibrary ? t('manager.read.local') : t('manager.preview.loading'));
     try {
@@ -550,9 +658,18 @@
 
   function cleanup() {
     clearTimeout(state.searchTimer);
+    clearTimeout(appearanceAutoSaveTimer);
+    if (bubblePreviewRaf) {
+      cancelAnimationFrame(bubblePreviewRaf);
+      bubblePreviewRaf = 0;
+    }
+    bubbleResizeObserver?.disconnect();
+    bubbleResizeObserver = null;
     stopCurrentPreview();
     stopActiveSpriteLoop();
     posterObserver.disconnect();
+    posterQueue.length = 0;
+    posterInFlight.clear();
     posters.clear();
     activeSprites.clear();
     localThumbnails.clear();
@@ -582,6 +699,9 @@
 
   document.querySelectorAll('.tab').forEach(button => {
     button.addEventListener('click', () => switchTab(button.dataset.tab));
+  });
+  document.querySelectorAll('.settings-subtab').forEach(button => {
+    button.addEventListener('click', () => switchSettingsTab(button.dataset.settingsTab));
   });
 
   for (const [id, offset] of [['page-prev', -1], ['page-next', 1]]) {
@@ -724,7 +844,7 @@
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }
-    if ($('detail-panel').hidden && event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+    if (state.tab !== 'settings' && $('detail-panel').hidden && event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
       event.preventDefault();
       $('search').focus();
     }
@@ -753,6 +873,8 @@
     const fallback = models.find(model => model.isDefault) || models[0];
     const model = models.find(item => item.key === modelKey) || fallback;
     summaryEnabled.checked = enabled;
+    $('summary-controls-body').hidden = !enabled;
+    $('summary-disabled-hint').hidden = enabled;
     summaryModel.replaceChildren(new Option(fallback ? `${t('thinking.auto')} (${fallback.label})` : t('thinking.noModel'), ''),
       ...models.map(item => new Option(item.label, item.key)));
     summaryModel.value = modelKey;
@@ -804,9 +926,807 @@
   }
 
   loadSummarySettings();
+  /* Appearance, theme, typography & persona controls */
+  const defaultAppearance = appearance?.defaults || {
+    width: 440,
+    height: 380,
+    fontSize: 13,
+    fontWeight: 400,
+    lineHeight: 1.55,
+    letterSpacing: 0,
+    fontFamily: 'serif',
+    customFontFamily: '',
+    maxTasks: 5,
+    bubbleScope: 'summary',
+    bubbleSize: 3,
+    bubbleWidth: 200,
+    bubbleHeight: 108,
+    themePreset: 'claude',
+    colorMode: 'auto',
+    radiusStyle: 'auto',
+    customColorsEnabled: false,
+    customColors: { paper: '', surface: '', ink: '', muted: '', accent: '', line: '', accentSoft: '' }
+  };
+  const defaultPersona = personaCopy?.defaults || {
+    preset: 'cute',
+    callName: '主人',
+    summaryStyle: 'brief',
+    emojiMode: 'auto',
+    customPrompt: '',
+    summaryStates: 'batched',
+    summaryBatchSize: 3
+  };
+
+  let widgetSettings = appearance ? appearance.normalize(defaultAppearance) : { ...defaultAppearance };
+  let committedWidgetSettings = appearance ? appearance.normalize(defaultAppearance) : { ...defaultAppearance };
+  let personaSettings = personaCopy ? personaCopy.normalize(defaultPersona) : { ...defaultPersona };
+  let committedPersona = personaCopy ? personaCopy.normalize(defaultPersona) : { ...defaultPersona };
+  let appearanceDirty = false;
+  let personaDirty = false;
+  let pendingAppearanceFeedbackEl = $('mgr-appearance-feedback');
+  let pendingAppearanceMessageKey = 'theme.saved';
+  let lastRunPreview = null;
+  let previewInFlight = false;
+
+  const ALLOWED_SUMMARY_STATES = {
+    quiet: ['important', 'completed'],
+    summary: ['batched', 'important', 'completed'],
+    all: ['batched', 'all', 'important', 'completed']
+  };
+
+  function normalizedBubbleScope(scope) {
+    if (scope === 'milestones') return 'summary';
+    return ['quiet', 'summary', 'all'].includes(scope) ? scope : 'summary';
+  }
+
+  function setFeedback(el, message, isError = false, timeoutMs = 2400) {
+    if (!el) return;
+    const prev = feedbackTimers.get(el);
+    if (prev) clearTimeout(prev);
+    el.textContent = message;
+    el.classList.toggle('is-error', isError);
+    el.hidden = !message;
+    if (message && timeoutMs > 0) {
+      feedbackTimers.set(el, setTimeout(() => { el.hidden = true; }, timeoutMs));
+    }
+  }
+
+  function setRangeProgress(input, value, min, max) {
+    if (!input || max <= min) return;
+    const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+    input.style.setProperty('--range-progress', `${pct}%`);
+  }
+
+  function formatFontWeight(weight) {
+    const label = t(`widget.fontWeight.${weight}`);
+    return label === `widget.fontWeight.${weight}` ? String(weight) : label;
+  }
+
+  function formatLetterSpacing(val) {
+    if (!val) return '0.00 em';
+    return `${val > 0 ? '+' : ''}${val.toFixed(2)} em`;
+  }
+
+  function syncColorInputsUI() {
+    const resolved = appearance?.resolvePalette?.(widgetSettings);
+    const palette = resolved?.palette || {};
+    const custom = widgetSettings.customColors || {};
+    const tokenDefaults = {
+      paper: palette['--paper'] || '#F6F2EA',
+      surface: palette['--surface'] || '#FCFBF7',
+      ink: palette['--ink'] || '#2B2520',
+      muted: palette['--muted'] || '#756B60',
+      accent: palette['--accent'] || '#C96442',
+      line: palette['--line'] || '#E5DDD0',
+      accentSoft: palette['--accent-soft'] || '#F5E5DC'
+    };
+    const enabled = Boolean(widgetSettings.customColorsEnabled);
+    $('mgr-custom-colors-enabled').checked = enabled;
+    $('mgr-custom-colors-grid').hidden = !enabled;
+    for (const key of Object.keys(tokenDefaults)) {
+      const picker = document.querySelector(`[data-color-picker="${key}"]`);
+      const hexInput = document.querySelector(`[data-color-hex="${key}"]`);
+      const effective = (appearance?.isValidHexColor?.(custom[key]) ? custom[key] : tokenDefaults[key]) || '#888888';
+      if (picker) picker.value = effective.toLowerCase();
+      if (hexInput && document.activeElement !== hexInput) {
+        hexInput.value = custom[key] || '';
+        hexInput.placeholder = tokenDefaults[key];
+      }
+    }
+  }
+
+  function syncBubblePreviewOverflow() {
+    const preview = $('mgr-bubble-preview');
+    const contentEl = $('mgr-bubble-preview-content');
+    const expandBtn = $('mgr-bubble-preview-expand');
+    const canvas = $('mgr-bubble-stage-canvas');
+    if (!preview || !contentEl || !expandBtn) return;
+    preview.classList.toggle('expanded', bubblePreviewExpanded);
+    const w = Number(widgetSettings.bubbleWidth) || 200;
+    const h = Number(widgetSettings.bubbleHeight) || 108;
+    const avail = canvas?.clientWidth ? Math.max(0, Math.round(canvas.clientWidth - 20)) : 0;
+    $('mgr-bubble-dims').textContent = avail > 0 && w > avail
+      ? t('manager.bubble.scaledNote', { width: w, height: h, shown: avail })
+      : t('manager.bubble.dims', { width: w, height: h });
+    if ($('settings-view').hidden || $('settings-panel-alerts').hidden) return;
+    const overflows = !bubblePreviewExpanded && contentEl.scrollHeight > contentEl.clientHeight + 2;
+    contentEl.classList.toggle('is-clipped', overflows);
+    expandBtn.hidden = !bubblePreviewExpanded && !overflows;
+    expandBtn.textContent = bubblePreviewExpanded
+      ? t('widget.bubble.collapse')
+      : t('widget.bubble.expand');
+  }
+
+  function renderBubblePreview() {
+    const preview = $('mgr-bubble-preview');
+    if (!preview) return;
+    const scope = normalizedBubbleScope(widgetSettings.bubbleScope);
+    const w = Number(widgetSettings.bubbleWidth) || 200;
+    const h = Number(widgetSettings.bubbleHeight) || 108;
+    const expandedW = Math.min(440, Math.max(w + 68, Math.round(w * 1.35)));
+    const fontPx = (Number(widgetSettings.fontSize) || 13).toFixed(2);
+    preview.style.setProperty('--preview-bubble-width', `${w}px`);
+    preview.style.setProperty('--preview-bubble-expanded-width', `${expandedW}px`);
+    preview.style.setProperty('--preview-bubble-height', `${h}px`);
+    preview.style.setProperty('--preview-bubble-font-size', `${fontPx}px`);
+    preview.dataset.state = scope === 'quiet' ? 'completed' : 'working';
+    $('mgr-bubble-preview-state').textContent = t(`manager.bubble.sample.${scope}.state`);
+    $('mgr-bubble-preview-title').textContent = t(`manager.bubble.sample.${scope}.title`);
+    $('mgr-bubble-preview-text').textContent = t(`manager.bubble.sample.${scope}.text`);
+    syncBubblePreviewOverflow();
+    if (bubblePreviewRaf) cancelAnimationFrame(bubblePreviewRaf);
+    bubblePreviewRaf = requestAnimationFrame(() => {
+      bubblePreviewRaf = 0;
+      syncBubblePreviewOverflow();
+    });
+  }
+
+  function syncSummaryStateOptionsForScope(scope) {
+    const normalized = normalizedBubbleScope(scope);
+    const allowed = ALLOWED_SUMMARY_STATES[normalized] || ALLOWED_SUMMARY_STATES.summary;
+    const select = $('summary-states');
+    if (select) {
+      select.replaceChildren(...allowed.map(val => new Option(t(`manager.summary.states.${val}`), val)));
+    }
+    const hint = $('summary-scope-hint');
+    if (hint) {
+      hint.textContent = t(`manager.summary.scopeHint.${normalized}`);
+    }
+    return allowed;
+  }
+
+  function reconcileSummaryStateWithScope(scope, { allowRestore = false, persist = false } = {}) {
+    const normalized = normalizedBubbleScope(scope);
+    const allowed = ALLOWED_SUMMARY_STATES[normalized] || ALLOWED_SUMMARY_STATES.summary;
+    let nextState = personaSettings.summaryStates;
+    let changed = false;
+
+    if (!allowed.includes(personaSettings.summaryStates)) {
+      if (!autoNarrowedFromState) autoNarrowedFromState = personaSettings.summaryStates;
+      nextState = normalized === 'quiet' ? 'important' : 'batched';
+      changed = nextState !== personaSettings.summaryStates;
+    } else if (allowRestore && autoNarrowedFromState) {
+      if (allowed.includes(autoNarrowedFromState)) {
+        if (personaSettings.summaryStates !== autoNarrowedFromState) {
+          nextState = autoNarrowedFromState;
+          changed = true;
+        }
+        autoNarrowedFromState = null;
+      } else if (normalized === 'summary' && autoNarrowedFromState === 'all') {
+        if (personaSettings.summaryStates !== 'batched') {
+          nextState = 'batched';
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      personaSettings = { ...personaSettings, summaryStates: nextState };
+      if (persist) {
+        void savePersonaConfig({ ...committedPersona, summaryStates: nextState }, { feedbackEl: null, preserveSummaryOnly: true });
+      }
+    }
+    return changed;
+  }
+
+  function renderAppearanceControls() {
+    appearance?.apply?.(widgetSettings);
+    document.querySelectorAll('#mgr-theme-presets .theme-chip').forEach(btn => {
+      const active = btn.dataset.preset === widgetSettings.themePreset;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    $('mgr-color-mode').value = widgetSettings.colorMode;
+    $('mgr-radius-style').value = widgetSettings.radiusStyle;
+    $('mgr-font-family').value = widgetSettings.fontFamily;
+    $('mgr-custom-font-row').hidden = widgetSettings.fontFamily !== 'custom';
+    if (document.activeElement !== $('mgr-custom-font')) {
+      $('mgr-custom-font').value = widgetSettings.customFontFamily || '';
+    }
+    $('mgr-font-size').value = String(widgetSettings.fontSize);
+    $('mgr-font-size-value').textContent = `${widgetSettings.fontSize} px`;
+    setRangeProgress($('mgr-font-size'), widgetSettings.fontSize, 10, 20);
+    $('mgr-font-weight').value = String(widgetSettings.fontWeight);
+    $('mgr-font-weight-value').textContent = formatFontWeight(widgetSettings.fontWeight);
+    setRangeProgress($('mgr-font-weight'), widgetSettings.fontWeight, 300, 700);
+    $('mgr-line-height').value = String(widgetSettings.lineHeight);
+    $('mgr-line-height-value').textContent = `${widgetSettings.lineHeight.toFixed(2)}×`;
+    setRangeProgress($('mgr-line-height'), widgetSettings.lineHeight, 1.25, 1.95);
+    $('mgr-letter-spacing').value = String(widgetSettings.letterSpacing);
+    $('mgr-letter-spacing-value').textContent = formatLetterSpacing(widgetSettings.letterSpacing);
+    setRangeProgress($('mgr-letter-spacing'), widgetSettings.letterSpacing, -0.02, 0.08);
+    $('mgr-font-preview').style.fontSize = `${widgetSettings.fontSize}px`;
+    $('mgr-bubble-scope').value = normalizedBubbleScope(widgetSettings.bubbleScope);
+    $('mgr-bubble-width').value = String(widgetSettings.bubbleWidth);
+    $('mgr-bubble-width-value').textContent = `${widgetSettings.bubbleWidth} px`;
+    setRangeProgress($('mgr-bubble-width'), widgetSettings.bubbleWidth, 140, 360);
+    $('mgr-bubble-height').value = String(widgetSettings.bubbleHeight);
+    $('mgr-bubble-height-value').textContent = `${widgetSettings.bubbleHeight} px`;
+    setRangeProgress($('mgr-bubble-height'), widgetSettings.bubbleHeight, 56, 320);
+    syncColorInputsUI();
+    renderBubblePreview();
+  }
+
+  function syncPageSizeOptions() {
+    const sel = $('catalog-page-size');
+    if (!sel) return;
+    for (const opt of sel.options) {
+      opt.textContent = t('manager.pageSize', { count: opt.value });
+    }
+    const batchSel = $('summary-batch-size');
+    if (batchSel) {
+      for (const opt of batchSel.options) {
+        opt.textContent = t('manager.summary.batchUnit', { count: opt.value });
+      }
+    }
+  }
+
+  function renderPersonaControls() {
+    document.querySelectorAll('#mgr-persona-presets .choice-pill').forEach(btn => {
+      const active = btn.dataset.personaPreset === personaSettings.preset;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    document.querySelectorAll('#mgr-summary-styles .choice-pill').forEach(btn => {
+      const active = btn.dataset.summaryStyle === personaSettings.summaryStyle;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (document.activeElement !== $('mgr-call-name')) {
+      $('mgr-call-name').value = personaSettings.callName || '';
+    }
+    $('mgr-emoji-mode').value = personaSettings.emojiMode;
+    if (document.activeElement !== $('mgr-custom-prompt')) {
+      $('mgr-custom-prompt').value = personaSettings.customPrompt || '';
+    }
+    const scope = normalizedBubbleScope(widgetSettings.bubbleScope);
+    const allowedStates = syncSummaryStateOptionsForScope(scope);
+    const displayedSummaryState = allowedStates.includes(personaSettings.summaryStates)
+      ? personaSettings.summaryStates
+      : (scope === 'quiet' ? 'important' : 'batched');
+    $('summary-states').value = displayedSummaryState;
+    $('summary-batch-size').value = String(personaSettings.summaryBatchSize || 3);
+    $('summary-batch-row').hidden = displayedSummaryState !== 'batched' || scope === 'quiet';
+
+    const previewKind = $('mgr-preview-state').value || 'completed';
+    const metaEl = $('mgr-preview-meta');
+    if (lastRunPreview && lastRunPreview.kind === previewKind) {
+      $('mgr-persona-preview').textContent = lastRunPreview.text;
+      metaEl.textContent = t('persona.preview.meta', {
+        model: lastRunPreview.modelLabel,
+        ms: lastRunPreview.durationMs
+      });
+      metaEl.classList.remove('is-error');
+    } else {
+      const sampleValues =
+        previewKind === 'waiting'
+          ? { question: window.petI18n.locale === 'zh-CN' ? '导出报表要按部门拆分成多张表吗？' : 'Split the sales report by department?' }
+          : {};
+      const keyMap = {
+        completed: 'completed',
+        working: 'working',
+        waiting: 'waiting.askQuestion',
+        error: 'error'
+      };
+      const preview = personaCopy?.formatCopy?.(
+        personaSettings,
+        keyMap[previewKind] || 'completed',
+        sampleValues,
+        window.petI18n.locale
+      ) || '';
+      $('mgr-persona-preview').textContent = preview;
+      if (!metaEl.classList.contains('is-error')) {
+        metaEl.textContent = t('persona.preview.localHint');
+      }
+    }
+  }
+
+  async function saveWidgetAppearance(nextSettings, { feedbackEl = $('mgr-appearance-feedback'), messageKey = 'theme.saved', revision = appearanceEditRevision } = {}) {
+    const targetSidebar = appearance ? appearance.normalize(nextSettings) : { ...nextSettings };
+    const run = async () => {
+      try {
+        const latestRaw = await invoke('pet.widget.settings').catch(() => committedWidgetSettings);
+        const latest = appearance ? appearance.normalize(latestRaw) : { ...committedWidgetSettings };
+        const payload = {
+          ...targetSidebar,
+          width: latest.width,
+          height: latest.height,
+          maxTasks: latest.maxTasks
+        };
+        const savedRaw = await invoke('pet.widget.saveSettings', payload);
+        const saved = appearance ? appearance.normalize(savedRaw) : payload;
+        committedWidgetSettings = appearance ? appearance.normalize(saved) : { ...saved };
+        if (revision !== appearanceEditRevision) return;
+        widgetSettings = saved;
+        appearanceDirty = false;
+        renderAppearanceControls();
+        if (feedbackEl) setFeedback(feedbackEl, t(messageKey), false);
+      } catch {
+        if (revision !== appearanceEditRevision) return;
+        widgetSettings = appearance ? appearance.normalize(committedWidgetSettings) : { ...committedWidgetSettings };
+        appearanceDirty = false;
+        renderAppearanceControls();
+        if (feedbackEl) setFeedback(feedbackEl, t('theme.save.error'), true, 3200);
+      }
+    };
+    const chained = appearanceSaveQueue.then(run, run);
+    appearanceSaveQueue = chained;
+    return chained;
+  }
+
+  function scheduleWidgetAppearanceSave({ immediate = false, feedbackEl = $('mgr-appearance-feedback'), messageKey = 'theme.saved' } = {}) {
+    const revision = ++appearanceEditRevision;
+    if (feedbackEl !== undefined) pendingAppearanceFeedbackEl = feedbackEl;
+    if (messageKey) pendingAppearanceMessageKey = messageKey;
+    clearTimeout(appearanceAutoSaveTimer);
+    appearanceAutoSaveTimer = 0;
+    if (immediate) {
+      void saveWidgetAppearance(
+        { ...widgetSettings },
+        { feedbackEl: pendingAppearanceFeedbackEl, messageKey: pendingAppearanceMessageKey, revision }
+      );
+      return;
+    }
+    appearanceAutoSaveTimer = setTimeout(() => {
+      appearanceAutoSaveTimer = 0;
+      void saveWidgetAppearance(
+        { ...widgetSettings },
+        { feedbackEl: pendingAppearanceFeedbackEl, messageKey: pendingAppearanceMessageKey, revision }
+      );
+    }, 220);
+  }
+
+  async function savePersonaConfig(nextPersona, { feedbackEl = $('mgr-persona-feedback'), messageKey = 'persona.saved', preserveSummaryOnly = false } = {}) {
+    try {
+      const saved = await invoke('pet.persona.save', nextPersona);
+      const normalizedSaved = personaCopy ? personaCopy.normalize(saved) : { ...nextPersona };
+      committedPersona = normalizedSaved;
+      if (preserveSummaryOnly && personaDirty) {
+        personaSettings = {
+          ...personaSettings,
+          summaryStates: normalizedSaved.summaryStates,
+          summaryBatchSize: normalizedSaved.summaryBatchSize
+        };
+      } else {
+        personaSettings = normalizedSaved;
+        personaDirty = false;
+      }
+      renderPersonaControls();
+      if (feedbackEl) setFeedback(feedbackEl, t(messageKey), false);
+    } catch {
+      if (!preserveSummaryOnly || !personaDirty) {
+        personaSettings = personaCopy ? personaCopy.normalize(committedPersona) : { ...committedPersona };
+      } else {
+        personaSettings = {
+          ...personaSettings,
+          summaryStates: committedPersona.summaryStates,
+          summaryBatchSize: committedPersona.summaryBatchSize
+        };
+      }
+      renderPersonaControls();
+      if (feedbackEl) setFeedback(feedbackEl, t('persona.save.error'), true, 3200);
+    }
+  }
+
+  async function loadExternalSettings({ force = false } = {}) {
+    try {
+      const [ws, ps] = await Promise.all([
+        invoke('pet.widget.settings'),
+        invoke('pet.persona.settings')
+      ]);
+      if (force || (!appearanceDirty && !appearanceAutoSaveTimer)) {
+        widgetSettings = appearance ? appearance.normalize(ws) : { ...defaultAppearance, ...ws };
+        committedWidgetSettings = appearance ? appearance.normalize(ws) : { ...widgetSettings };
+        renderAppearanceControls();
+      }
+      if (force || !personaDirty) {
+        personaSettings = personaCopy ? personaCopy.normalize(ps) : { ...defaultPersona, ...ps };
+        committedPersona = personaCopy ? personaCopy.normalize(ps) : { ...personaSettings };
+        reconcileSummaryStateWithScope(widgetSettings.bubbleScope, { allowRestore: false, persist: true });
+        renderPersonaControls();
+      }
+    } catch {
+      appearance?.apply?.(widgetSettings);
+    }
+  }
+
+  if (typeof ResizeObserver === 'function' && $('mgr-bubble-stage-canvas')) {
+    bubbleResizeObserver = new ResizeObserver(() => {
+      syncBubblePreviewOverflow();
+    });
+    bubbleResizeObserver.observe($('mgr-bubble-stage-canvas'));
+  }
+
+  $('mgr-bubble-preview-expand')?.addEventListener('click', () => {
+    bubblePreviewExpanded = !bubblePreviewExpanded;
+    syncBubblePreviewOverflow();
+  });
+
+  syncPageSizeOptions();
+  renderAppearanceControls();
+  renderPersonaControls();
+  void loadExternalSettings({ force: true });
+
+  $('catalog-page-size').addEventListener('change', event => {
+    pageSize = Number(event.target.value) || 12;
+    closeDetails();
+    loadCatalog(1);
+  });
+
+  $('mgr-theme-presets').addEventListener('click', event => {
+    const btn = event.target.closest('[data-preset]');
+    if (!btn) return;
+    widgetSettings = { ...widgetSettings, themePreset: btn.dataset.preset };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-color-mode').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, colorMode: event.target.value };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-radius-style').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, radiusStyle: event.target.value };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-font-family').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, fontFamily: event.target.value };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-custom-font').addEventListener('input', event => {
+    const clean = appearance?.sanitizeCustomFontFamily?.(event.target.value) ?? event.target.value.trim();
+    widgetSettings = { ...widgetSettings, customFontFamily: clean };
+    appearanceDirty = true;
+    appearance?.apply?.(widgetSettings);
+    renderBubblePreview();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-custom-font').addEventListener('change', event => {
+    const clean = appearance?.sanitizeCustomFontFamily?.(event.target.value) ?? event.target.value.trim();
+    widgetSettings = { ...widgetSettings, customFontFamily: clean };
+    appearanceDirty = true;
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-font-size').addEventListener('input', event => {
+    widgetSettings = { ...widgetSettings, fontSize: Number(event.target.value) };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-font-size').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, fontSize: Number(event.target.value) };
+    appearanceDirty = true;
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-font-weight').addEventListener('input', event => {
+    widgetSettings = { ...widgetSettings, fontWeight: Number(event.target.value) };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-font-weight').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, fontWeight: Number(event.target.value) };
+    appearanceDirty = true;
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-line-height').addEventListener('input', event => {
+    widgetSettings = { ...widgetSettings, lineHeight: Number(event.target.value) };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-line-height').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, lineHeight: Number(event.target.value) };
+    appearanceDirty = true;
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-letter-spacing').addEventListener('input', event => {
+    widgetSettings = { ...widgetSettings, letterSpacing: Number(event.target.value) };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-letter-spacing').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, letterSpacing: Number(event.target.value) };
+    appearanceDirty = true;
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-custom-colors-enabled').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, customColorsEnabled: event.target.checked };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-custom-colors-grid').addEventListener('input', event => {
+    const picker = event.target.closest('[data-color-picker]');
+    const hexEl = event.target.closest('[data-color-hex]');
+    if (picker) {
+      const key = picker.dataset.colorPicker;
+      const hex = picker.value.toUpperCase();
+      widgetSettings = {
+        ...widgetSettings,
+        customColors: { ...widgetSettings.customColors, [key]: hex }
+      };
+      const pair = document.querySelector(`[data-color-hex="${key}"]`);
+      if (pair) pair.value = hex;
+      appearanceDirty = true;
+      appearance?.apply?.(widgetSettings);
+      scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+    } else if (hexEl) {
+      const key = hexEl.dataset.colorHex;
+      const val = hexEl.value.trim().toUpperCase();
+      if (!val || appearance?.isValidHexColor?.(val)) {
+        widgetSettings = {
+          ...widgetSettings,
+          customColors: { ...widgetSettings.customColors, [key]: val }
+        };
+        appearanceDirty = true;
+        appearance?.apply?.(widgetSettings);
+        if (val) {
+          const pair = document.querySelector(`[data-color-picker="${key}"]`);
+          if (pair) pair.value = val.toLowerCase();
+        }
+        scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+      }
+    }
+  });
+
+  $('mgr-reset-palette').addEventListener('click', () => {
+    widgetSettings = {
+      ...widgetSettings,
+      customColors: { ...defaultAppearance.customColors }
+    };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-reset-appearance').addEventListener('click', () => {
+    clearTimeout(appearanceAutoSaveTimer);
+    appearanceAutoSaveTimer = 0;
+    widgetSettings = appearance ? appearance.normalize({
+      ...defaultAppearance,
+      width: widgetSettings.width,
+      height: widgetSettings.height,
+      maxTasks: widgetSettings.maxTasks,
+      bubbleScope: widgetSettings.bubbleScope,
+      bubbleSize: widgetSettings.bubbleSize,
+      bubbleWidth: widgetSettings.bubbleWidth,
+      bubbleHeight: widgetSettings.bubbleHeight
+    }) : { ...defaultAppearance };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-appearance-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-reset-bubble').addEventListener('click', () => {
+    clearTimeout(appearanceAutoSaveTimer);
+    appearanceAutoSaveTimer = 0;
+    bubblePreviewExpanded = false;
+    widgetSettings = appearance ? appearance.normalize({
+      ...widgetSettings,
+      bubbleScope: defaultAppearance.bubbleScope,
+      bubbleSize: defaultAppearance.bubbleSize,
+      bubbleWidth: defaultAppearance.bubbleWidth,
+      bubbleHeight: defaultAppearance.bubbleHeight
+    }) : { ...widgetSettings, bubbleScope: 'summary', bubbleWidth: 200, bubbleHeight: 108 };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    reconcileSummaryStateWithScope(widgetSettings.bubbleScope, { allowRestore: true, persist: true });
+    renderPersonaControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-persona-presets').addEventListener('click', event => {
+    const btn = event.target.closest('[data-persona-preset]');
+    if (!btn) return;
+    const presetId = btn.dataset.personaPreset;
+    const meta = personaCopy?.presets?.[presetId];
+    personaSettings = {
+      ...personaSettings,
+      preset: presetId,
+      callName: meta?.defaultCallName ?? '',
+      summaryStyle: meta?.defaultStyle ?? 'brief',
+      emojiMode: meta?.defaultEmoji ?? 'auto'
+    };
+    personaDirty = true;
+    lastRunPreview = null;
+    $('mgr-preview-meta').classList.remove('is-error');
+    renderPersonaControls();
+  });
+
+  $('mgr-summary-styles').addEventListener('click', event => {
+    const btn = event.target.closest('[data-summary-style]');
+    if (!btn) return;
+    personaSettings = { ...personaSettings, summaryStyle: btn.dataset.summaryStyle };
+    personaDirty = true;
+    lastRunPreview = null;
+    $('mgr-preview-meta').classList.remove('is-error');
+    renderPersonaControls();
+  });
+
+  $('mgr-call-name').addEventListener('input', event => {
+    personaSettings = { ...personaSettings, callName: event.target.value };
+    personaDirty = true;
+    lastRunPreview = null;
+    $('mgr-preview-meta').classList.remove('is-error');
+    renderPersonaControls();
+  });
+  $('mgr-emoji-mode').addEventListener('change', event => {
+    personaSettings = { ...personaSettings, emojiMode: event.target.value };
+    personaDirty = true;
+    lastRunPreview = null;
+    $('mgr-preview-meta').classList.remove('is-error');
+    renderPersonaControls();
+  });
+  $('mgr-custom-prompt').addEventListener('input', event => {
+    personaSettings = { ...personaSettings, customPrompt: event.target.value };
+    personaDirty = true;
+    lastRunPreview = null;
+    $('mgr-preview-meta').classList.remove('is-error');
+    renderPersonaControls();
+  });
+  $('mgr-preview-state').addEventListener('change', () => {
+    $('mgr-preview-meta').classList.remove('is-error');
+    renderPersonaControls();
+  });
+  $('mgr-run-preview').addEventListener('click', async () => {
+    if (previewInFlight) return;
+    previewInFlight = true;
+    const btn = $('mgr-run-preview');
+    const metaEl = $('mgr-preview-meta');
+    const kind = $('mgr-preview-state').value || 'completed';
+    btn.disabled = true;
+    btn.textContent = t('persona.preview.running');
+    metaEl.classList.remove('is-error');
+    try {
+      const res = await invoke('pet.persona.preview', {
+        persona: personaSettings,
+        kind,
+        locale: window.petI18n.locale
+      });
+      lastRunPreview = {
+        kind: res.kind || kind,
+        text: res.text,
+        modelLabel: res.modelLabel || res.modelKey || '',
+        durationMs: res.durationMs || 0
+      };
+      renderPersonaControls();
+    } catch (error) {
+      metaEl.textContent = t('persona.preview.error', {
+        error: friendlyError(error.message)
+      });
+      metaEl.classList.add('is-error');
+    } finally {
+      previewInFlight = false;
+      btn.disabled = false;
+      btn.textContent = t('persona.preview.run');
+    }
+  });
+
+  $('mgr-save-persona').addEventListener('click', () => {
+    void savePersonaConfig({ ...personaSettings });
+  });
+  $('mgr-reset-persona').addEventListener('click', () => {
+    lastRunPreview = null;
+    $('mgr-preview-meta').classList.remove('is-error');
+    void savePersonaConfig({
+      ...defaultPersona,
+      summaryStates: personaSettings.summaryStates,
+      summaryBatchSize: personaSettings.summaryBatchSize
+    });
+  });
+
+  $('summary-states').addEventListener('change', event => {
+    const summaryStates = event.target.value;
+    autoNarrowedFromState = null;
+    personaSettings = { ...personaSettings, summaryStates };
+    $('summary-batch-row').hidden = summaryStates !== 'batched' || normalizedBubbleScope(widgetSettings.bubbleScope) === 'quiet';
+    void savePersonaConfig({ ...committedPersona, summaryStates }, { feedbackEl: null, preserveSummaryOnly: true });
+  });
+
+  $('summary-batch-size').addEventListener('change', event => {
+    const summaryBatchSize = Number(event.target.value) || 3;
+    personaSettings = { ...personaSettings, summaryBatchSize };
+    void savePersonaConfig({ ...committedPersona, summaryBatchSize }, { feedbackEl: null, preserveSummaryOnly: true });
+  });
+
+  $('mgr-bubble-scope').addEventListener('change', event => {
+    const bubbleScope = event.target.value;
+    bubblePreviewExpanded = false;
+    widgetSettings = { ...widgetSettings, bubbleScope };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    reconcileSummaryStateWithScope(bubbleScope, { allowRestore: true, persist: true });
+    renderPersonaControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-width').addEventListener('input', event => {
+    const bubbleWidth = Number(event.target.value) || 200;
+    bubblePreviewExpanded = false;
+    widgetSettings = { ...widgetSettings, bubbleWidth };
+    appearanceDirty = true;
+    $('mgr-bubble-width-value').textContent = `${bubbleWidth} px`;
+    setRangeProgress($('mgr-bubble-width'), bubbleWidth, 140, 360);
+    renderBubblePreview();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-bubble-width').addEventListener('change', event => {
+    const bubbleWidth = Number(event.target.value) || 200;
+    bubblePreviewExpanded = false;
+    widgetSettings = { ...widgetSettings, bubbleWidth };
+    appearanceDirty = true;
+    renderBubblePreview();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-height').addEventListener('input', event => {
+    const bubbleHeight = Number(event.target.value) || 108;
+    bubblePreviewExpanded = false;
+    widgetSettings = { ...widgetSettings, bubbleHeight };
+    appearanceDirty = true;
+    $('mgr-bubble-height-value').textContent = `${bubbleHeight} px`;
+    setRangeProgress($('mgr-bubble-height'), bubbleHeight, 56, 320);
+    renderBubblePreview();
+    scheduleWidgetAppearanceSave({ immediate: false, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+  $('mgr-bubble-height').addEventListener('change', event => {
+    const bubbleHeight = Number(event.target.value) || 108;
+    bubblePreviewExpanded = false;
+    widgetSettings = { ...widgetSettings, bubbleHeight };
+    appearanceDirty = true;
+    renderBubblePreview();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  window.addEventListener('focus', () => { void loadExternalSettings(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void loadExternalSettings();
+  });
+
   window.addEventListener('pet-locale-changed', () => {
     for (const key of Object.keys(thinkingLabels)) thinkingLabels[key] = t(`thinking.${key}`);
+    syncPageSizeOptions();
     if (summarySettings) renderSummarySettings();
+    renderAppearanceControls();
+    renderPersonaControls();
     renderList();
   });
   syncScaleUI();

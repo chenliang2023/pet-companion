@@ -5,6 +5,7 @@ const {
   normalizeWidgetSettings,
   validateWidgetSettings,
 } = require("./lib/widget-settings");
+const { normalizePersonaSettings } = require("./lib/pet-persona");
 const {
   listSitePets,
   previewSitePet,
@@ -99,6 +100,7 @@ async function onPanelInvoke(channel, payload = {}) {
         (request) => pi.net.fetch(request),
         payload.query,
         payload.page,
+        payload.pageSize,
       );
     case "pet.site.preview":
       return previewSitePet((request) => pi.net.fetch(request), payload.id);
@@ -164,6 +166,8 @@ async function onPanelInvoke(channel, payload = {}) {
         activity: tasks,
         petScale: normalizePetScale(settings?.petScale),
         summariesEnabled: settings?.petSummaries !== false,
+        widgetSettings: normalizeWidgetSettings(settings?.petWidget),
+        persona: normalizePersonaSettings(settings?.petPersona),
       };
     }
     case "pet.widget.typography": {
@@ -239,6 +243,12 @@ async function onPanelInvoke(channel, payload = {}) {
       if (typeof payload.enabled !== "boolean")
         throw new Error("无效的摘要开关");
       return { enabled: await activeActivity.setSummaries(payload.enabled) };
+    case "pet.persona.settings":
+      return activeActivity.personaSettings();
+    case "pet.persona.save":
+      return activeActivity.savePersonaSettings(payload);
+    case "pet.persona.preview":
+      return activeActivity.previewPersonaSummary(payload);
     case "pet.widget.sprite": {
       const pet = await activeStore.readPet(payload.id, true);
       if (!pet) throw new Error("Pet is not in your library");

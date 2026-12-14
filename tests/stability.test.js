@@ -298,7 +298,7 @@ test("main.js survives mid-unload onPanelInvoke and isolates corrupted active pe
   assert.equal(state2.activity.tasks[0].id, "s1");
 });
 
-test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ctrl+W close, and malformed poll payloads", async (t) => {
+async function mountWidgetVm(t, onBridgeInvoke) {
   const vm = require("node:vm");
   const widgetCode = await fs.readFile(
     path.join(__dirname, "..", "renderer", "widget.js"),
@@ -306,6 +306,10 @@ test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ct
   );
   const i18nCode = await fs.readFile(
     path.join(__dirname, "..", "renderer", "i18n.js"),
+    "utf8",
+  );
+  const appearanceCode = await fs.readFile(
+    path.join(__dirname, "..", "renderer", "appearance.js"),
     "utf8",
   );
   const mdCode = await fs.readFile(
@@ -382,7 +386,7 @@ test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ct
     const el = {
       id,
       tagName: tag.toUpperCase(),
-      hidden: id === "activity" || id === "bubble" || id === "display-settings" || id === "task-detail-view" || id === "task-ask-slot" || id === "panel-notice" || id === "task-nav" || id === "nav-back" || id === "detail-header-dot" || id === "hidden-sessions-box" || id === "sprite",
+      hidden: ["activity", "bubble", "display-settings", "task-detail-view", "task-ask-slot", "panel-notice", "task-nav", "nav-back", "detail-header-dot", "hidden-sessions-box", "sprite"].includes(id),
       dataset: {},
       style: makeStyle(),
       classList: makeClassList(),
@@ -438,10 +442,7 @@ test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ct
 
   const resizeCalls = [];
   const moveCalls = [];
-  const closeCalls = [];
   const rafQueue = [];
-  let stateCalls = 0;
-  let stateMode = "malformed";
   const docListeners = new Map();
 
   const ctx = {
@@ -503,36 +504,12 @@ test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ct
     dispatchEvent: (evt) => dispatch(listeners, evt.type, evt),
     pluginBridge: {
       on: () => () => {},
-      invoke: async (channel) => {
-        if (channel === "app.getAppearance") return { base: "light", locale: "zh-CN" };
-        if (channel === "pet.widget.settings") {
-          return { width: 440, height: 380, fontSize: 15, fontFamily: "sans", maxTasks: 5, bubbleScope: "summary", bubbleSize: 3 };
-        }
-        if (channel === "pet.widget.state") {
-          stateCalls++;
-          if (stateMode === "malformed") return { activity: null };
-          return {
-            pet: null,
-            petScale: 1,
-            summariesEnabled: true,
-            activity: {
-              tasks: [{ id: "s1", title: "恢复正常", state: "idle", lastActiveAt: Date.now() }],
-              count: 0,
-              available: true,
-            },
-          };
-        }
-        if (channel === "ui.closePanel") {
-          closeCalls.push(true);
-          return {};
-        }
-        return {};
-      },
+      invoke: onBridgeInvoke,
     },
     document: {
       hidden: false,
       activeElement: null,
-      documentElement: { lang: "zh-CN", dataset: {} },
+      documentElement: { lang: "zh-CN", dataset: {}, style: makeStyle() },
       getElementById: getEl,
       querySelector: (sel) => (sel === ".companion" ? getEl("companion") : null),
       querySelectorAll: () => [],
@@ -547,11 +524,71 @@ test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ct
 
   vm.createContext(ctx);
   vm.runInContext(i18nCode, ctx);
+  vm.runInContext(appearanceCode, ctx);
   vm.runInContext(mdCode, ctx);
   vm.runInContext(widgetCode, ctx);
   t.after(() => {
     dispatch(listeners, "pagehide");
   });
+
+  return { ctx, getEl, dispatch, listeners, docListeners, resizeCalls, moveCalls, rafQueue };
+}
+
+test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ctrl+W close, and malformed poll payloads", async (t) => {
+  const closeCalls = [];
+  let stateCalls = 0;
+  let stateMode = "malformed";
+
+  const { ctx, getEl, dispatch, listeners, docListeners, resizeCalls, moveCalls, rafQueue } = await mountWidgetVm(
+    t,
+    async (channel) => {
+      if (channel === "app.getAppearance") return { base: "light", locale: "zh-CN" };
+      if (channel === "pet.widget.settings") {
+        return {
+          width: 440,
+          height: 380,
+          fontSize: 13,
+          fontFamily: "serif",
+          customFontFamily: "",
+          maxTasks: 5,
+          bubbleScope: "summary",
+          bubbleSize: 3,
+          themePreset: "claude",
+          colorMode: "auto",
+          radiusStyle: "auto",
+          customColorsEnabled: false,
+          customColors: {
+            paper: "",
+            surface: "",
+            ink: "",
+            muted: "",
+            accent: "",
+            line: "",
+            accentSoft: "",
+          },
+        };
+      }
+      if (channel === "pet.widget.state") {
+        stateCalls++;
+        if (stateMode === "malformed") return { activity: null };
+        return {
+          pet: null,
+          petScale: 1,
+          summariesEnabled: true,
+          activity: {
+            tasks: [{ id: "s1", title: "恢复正常", state: "idle", lastActiveAt: Date.now() }],
+            count: 0,
+            available: true,
+          },
+        };
+      }
+      if (channel === "ui.closePanel") {
+        closeCalls.push(true);
+        return {};
+      }
+      return {};
+    },
+  );
 
   // Flush initial async calls (malformed state must not crash or kill polling)
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -596,6 +633,108 @@ test("widget.js resists zero-width Infinity/NaN resize, hostMinWidth ratchet, Ct
   dispatch(docListeners, "visibilitychange");
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.ok(stateCalls >= 2, "polling should continue and recover after malformed payload");
+});
+
+test("widget.js window settings save & reset preserve sidebar-managed theme, font, and bubble settings while live-syncing", async (t) => {
+  let persisted = {
+    width: 520,
+    height: 410,
+    maxTasks: 8,
+    fontSize: 15,
+    fontWeight: 600,
+    lineHeight: 1.7,
+    letterSpacing: 0.03,
+    fontFamily: "custom",
+    customFontFamily: "LXGW WenKai",
+    bubbleScope: "quiet",
+    bubbleSize: 4,
+    bubbleWidth: 260,
+    bubbleHeight: 160,
+    themePreset: "codex",
+    colorMode: "dark",
+    radiusStyle: "sharp",
+    customColorsEnabled: true,
+    customColors: {
+      paper: "#111317",
+      surface: "#181B20",
+      ink: "#F2F4F8",
+      muted: "#9AA4B2",
+      accent: "#3B82F6",
+      line: "#2A2F38",
+      accentSoft: "#1E293B",
+    },
+  };
+  const savedPayloads = [];
+
+  const { ctx, getEl, dispatch, docListeners } = await mountWidgetVm(
+    t,
+    async (channel, payload) => {
+      if (channel === "app.getAppearance") return { base: "light", locale: "zh-CN" };
+      if (channel === "pet.widget.settings") return { ...persisted, customColors: { ...persisted.customColors } };
+      if (channel === "pet.widget.saveSettings") {
+        persisted = { ...persisted, ...payload, customColors: { ...payload.customColors } };
+        savedPayloads.push(persisted);
+        return { ...persisted, customColors: { ...persisted.customColors } };
+      }
+      if (channel === "pet.widget.state") {
+        return {
+          pet: null,
+          petScale: 1,
+          summariesEnabled: true,
+          widgetSettings: { ...persisted, customColors: { ...persisted.customColors } },
+          activity: { tasks: [], count: 0, available: true },
+        };
+      }
+      return {};
+    },
+  );
+
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(ctx.document.documentElement.dataset.themePreset, "codex");
+  assert.equal(getEl("panel-width").value, 520);
+
+  // Open window settings and type unsaved panel width
+  getEl("display-settings-toggle").dispatch("click");
+  getEl("panel-width").value = "600";
+  getEl("panel-height").value = "460";
+  getEl("panel-max-tasks").value = "12";
+  getEl("display-settings").dispatch("input");
+
+  // Sidebar changes theme and bubble width concurrently -> live-syncs without losing user's panel-width=600
+  persisted = { ...persisted, themePreset: "lavender", bubbleWidth: 300 };
+  dispatch(docListeners, "visibilitychange");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(ctx.document.documentElement.dataset.themePreset, "lavender");
+  assert.equal(getEl("pet-window").style.getPropertyValue("--bubble-width"), "300px");
+  assert.equal(getEl("pet-window").style.getPropertyValue("--panel-width"), "600px");
+
+  // Submitting window settings saves window geometry while preserving sidebar appearance & bubble config
+  getEl("display-settings").dispatch("submit");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(savedPayloads.length, 1);
+  assert.equal(savedPayloads[0].width, 600);
+  assert.equal(savedPayloads[0].height, 460);
+  assert.equal(savedPayloads[0].maxTasks, 12);
+  assert.equal(savedPayloads[0].themePreset, "lavender");
+  assert.equal(savedPayloads[0].bubbleWidth, 300);
+  assert.equal(savedPayloads[0].bubbleScope, "quiet");
+  assert.equal(savedPayloads[0].fontFamily, "custom");
+  assert.equal(savedPayloads[0].customFontFamily, "LXGW WenKai");
+
+  // Resetting window settings restores only width/height/maxTasks to defaults while keeping sidebar fields intact
+  getEl("reset-display-settings").dispatch("click");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(savedPayloads.length, 2);
+  assert.equal(savedPayloads[1].width, 440);
+  assert.equal(savedPayloads[1].height, 380);
+  assert.equal(savedPayloads[1].maxTasks, 5);
+  assert.equal(savedPayloads[1].themePreset, "lavender");
+  assert.equal(savedPayloads[1].bubbleWidth, 300);
+  assert.equal(savedPayloads[1].bubbleHeight, 160);
+  assert.equal(savedPayloads[1].bubbleScope, "quiet");
+  assert.equal(savedPayloads[1].fontSize, 15);
+  assert.equal(savedPayloads[1].fontWeight, 600);
+  assert.equal(savedPayloads[1].customColors.accent, "#3B82F6");
 });
 
 test("readPetZipAsync decompresses both stored and deflated pet archives without blocking", async () => {
