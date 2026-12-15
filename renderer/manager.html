@@ -89,21 +89,6 @@
       </nav>
 
       <div id="catalog-view" class="catalog-view">
-        <section id="scale-section" class="scale-section" hidden>
-          <label class="scale-heading" for="pet-scale">
-            <span data-i18n="manager.scale">Pet size</span>
-            <output id="pet-scale-value" for="pet-scale">1.00×</output>
-          </label>
-          <input
-            id="pet-scale"
-            type="range"
-            min="0.75"
-            max="1.25"
-            step="0.01"
-            value="1"
-          />
-        </section>
-
         <div class="toolbar">
           <label class="searchbox">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -435,14 +420,20 @@
             <div class="card-group-head">
               <span class="card-group-title" data-i18n="manager.settings.bubbleGroup">Floating Bubble</span>
               <button id="mgr-reset-bubble" type="button" class="text-link-btn" data-i18n="manager.bubble.reset">
-                Reset size
+                Reset defaults
               </button>
             </div>
 
             <div class="bubble-live-stage">
               <div class="bubble-stage-bar">
-                <span class="bubble-stage-label" data-i18n="manager.bubble.previewLabel">Live bubble preview</span>
+                <span class="bubble-stage-label" data-i18n="manager.bubble.previewLabel">Live 1:1 preview</span>
                 <output id="mgr-bubble-dims" class="bubble-stage-dims">200 × 108 px</output>
+              </div>
+              <div id="mgr-bubble-preview-scenes" class="preview-scene-bar" role="tablist">
+                <button type="button" class="preview-scene-pill" data-preview-scene="completed" aria-pressed="false" data-i18n="manager.bubble.scene.completed">Done</button>
+                <button type="button" class="preview-scene-pill active" data-preview-scene="summary" aria-pressed="true" data-i18n="manager.bubble.scene.summary">Milestone</button>
+                <button type="button" class="preview-scene-pill" data-preview-scene="tool" aria-pressed="false" data-i18n="manager.bubble.scene.tool">Tool</button>
+                <button type="button" class="preview-scene-pill" data-preview-scene="waiting" aria-pressed="false" data-i18n="manager.bubble.scene.waiting">Waiting</button>
               </div>
               <div id="mgr-bubble-stage-canvas" class="bubble-stage-canvas">
                 <div id="mgr-bubble-preview" class="preview-bubble" data-state="working">
@@ -459,8 +450,8 @@
                     <span class="preview-bubble-link" data-i18n="widget.viewTask">Open</span>
                   </div>
                 </div>
-                <div class="preview-bubble-pet-wrap" aria-hidden="true">
-                  <div class="preview-bubble-pet-ground"></div>
+                <div id="mgr-bubble-pet-wrap" class="preview-bubble-pet-wrap" aria-hidden="true">
+                  <div id="mgr-bubble-pet-ground" class="preview-bubble-pet-ground"></div>
                   <div id="mgr-bubble-preview-sprite" class="preview-bubble-sprite" hidden></div>
                   <div id="mgr-bubble-preview-fallback" class="preview-bubble-fallback">
                     <i></i><b></b><em></em>
@@ -469,14 +460,59 @@
               </div>
             </div>
 
-            <label class="stack-field" for="mgr-bubble-scope">
-              <span data-i18n="manager.summary.bubbleScope">Bubble live range</span>
-              <select id="mgr-bubble-scope">
-                <option value="quiet" data-i18n="widget.bubble.scope.quiet">Quiet · results &amp; confirmations only</option>
-                <option value="summary" data-i18n="widget.bubble.scope.summary">Smart · milestone &amp; stage notes (Recommended)</option>
-                <option value="all" data-i18n="widget.bubble.scope.all">Live · every step, tool &amp; thought</option>
-              </select>
-            </label>
+            <div class="field-group">
+              <span class="field-label" data-i18n="manager.bubble.modesLabel">Bubble mode</span>
+              <div id="mgr-bubble-modes" class="bubble-mode-grid">
+                <button type="button" class="bubble-mode-card" data-bubble-mode="quiet" aria-pressed="false">
+                  <span class="mode-card-head">
+                    <strong class="mode-card-title" data-i18n="manager.bubble.mode.quiet.title">Results only</strong>
+                  </span>
+                  <span class="mode-card-desc" data-i18n="manager.bubble.mode.quiet.desc">Done or needs input</span>
+                </button>
+                <button type="button" class="bubble-mode-card active" data-bubble-mode="summary" aria-pressed="true">
+                  <span class="mode-card-head">
+                    <strong class="mode-card-title" data-i18n="manager.bubble.mode.summary.title">Milestones</strong>
+                    <span class="mode-rec-badge" data-i18n="manager.bubble.mode.summary.rec">Rec</span>
+                  </span>
+                  <span class="mode-card-desc" data-i18n="manager.bubble.mode.summary.desc">Batched AI stage notes</span>
+                </button>
+                <button type="button" class="bubble-mode-card" data-bubble-mode="all" aria-pressed="false">
+                  <span class="mode-card-head">
+                    <strong class="mode-card-title" data-i18n="manager.bubble.mode.all.title">Live updates</strong>
+                  </span>
+                  <span class="mode-card-desc" data-i18n="manager.bubble.mode.all.desc">Steps &amp; tool actions</span>
+                </button>
+              </div>
+              <p id="mgr-mode-summary" class="field-hint mode-summary-line"></p>
+            </div>
+
+            <div id="mgr-realtime-sources" class="realtime-sources-box" hidden>
+              <span class="realtime-sources-title" data-i18n="manager.bubble.realtimeTitle">Live broadcast content</span>
+              <label class="summary-switch realtime-text-switch">
+                <span class="realtime-switch-copy">
+                  <strong data-i18n="manager.bubble.showText">Public progress text</strong>
+                  <small data-i18n="manager.bubble.showTextHint">Show assistant updates while running</small>
+                </span>
+                <input id="mgr-bubble-show-text" type="checkbox" role="switch" checked />
+              </label>
+              <div class="tool-cat-head">
+                <span class="field-label" data-i18n="manager.bubble.toolCategories">Tool actions to show</span>
+                <button id="mgr-bubble-tools-toggle-all" type="button" class="text-link-btn" data-i18n="manager.bubble.toolsClearAll">Clear all</button>
+              </div>
+              <div id="mgr-bubble-tool-categories" class="tool-cat-grid">
+                <button type="button" class="tool-cat-chip active" data-tool-cat="read" aria-pressed="true" data-i18n="manager.bubble.toolCat.read">Read</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="edit" aria-pressed="true" data-i18n="manager.bubble.toolCat.edit">Edit</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="command" aria-pressed="true" data-i18n="manager.bubble.toolCat.command">Command</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="search" aria-pressed="true" data-i18n="manager.bubble.toolCat.search">Search</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="web" aria-pressed="true" data-i18n="manager.bubble.toolCat.web">Web</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="git" aria-pressed="true" data-i18n="manager.bubble.toolCat.git">Git</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="test" aria-pressed="true" data-i18n="manager.bubble.toolCat.test">Test</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="image" aria-pressed="true" data-i18n="manager.bubble.toolCat.image">Image</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="plan" aria-pressed="true" data-i18n="manager.bubble.toolCat.plan">Plan</button>
+                <button type="button" class="tool-cat-chip active" data-tool-cat="other" aria-pressed="true" data-i18n="manager.bubble.toolCat.other">Other</button>
+              </div>
+            </div>
+
             <div class="two-col-row">
               <div class="range-col">
                 <label class="range-head" for="mgr-bubble-width">
@@ -493,6 +529,45 @@
                 <input id="mgr-bubble-height" type="range" min="56" max="320" step="8" value="108" />
               </div>
             </div>
+
+            <div class="range-col">
+              <label class="range-head" for="pet-scale">
+                <span data-i18n="manager.scale">Pet size</span>
+                <output id="pet-scale-value" for="pet-scale">1.00×</output>
+              </label>
+              <input id="pet-scale" type="range" min="0.75" max="1.25" step="0.01" value="1" />
+            </div>
+
+            <details id="mgr-bubble-custom-fold" class="advanced-fold">
+              <summary>
+                <span data-i18n="manager.bubble.customFold">Notices &amp; bubble duration</span>
+                <svg class="ui-icon summary-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 5 7 7-7 7" />
+                </svg>
+              </summary>
+              <div class="advanced-fold-body">
+                <div class="two-col-row">
+                  <label class="stack-field" for="mgr-bubble-show-phases">
+                    <span data-i18n="manager.bubble.showPhases">Status notices</span>
+                    <select id="mgr-bubble-show-phases">
+                      <option value="auto" data-i18n="manager.bubble.phaseOn">Show</option>
+                      <option value="off" data-i18n="manager.bubble.phaseOff">Off</option>
+                    </select>
+                  </label>
+                  <label class="stack-field" for="mgr-bubble-autohide">
+                    <span data-i18n="manager.bubble.autoHide">Progress bubble duration</span>
+                    <select id="mgr-bubble-autohide">
+                      <option value="4" data-i18n="manager.bubble.autoHide.4">4 seconds</option>
+                      <option value="6" data-i18n="manager.bubble.autoHide.6">6 seconds (Default)</option>
+                      <option value="10" data-i18n="manager.bubble.autoHide.10">10 seconds</option>
+                      <option value="15" data-i18n="manager.bubble.autoHide.15">15 seconds</option>
+                      <option value="0" data-i18n="manager.bubble.autoHide.sticky">Stay visible</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </details>
+
             <p id="mgr-bubble-feedback" class="accordion-feedback" role="status" hidden></p>
           </div>
 
@@ -516,25 +591,19 @@
                   <select id="summary-thinking" disabled></select>
                 </label>
               </div>
-              <label class="stack-field" for="summary-states">
-                <span data-i18n="manager.summary.states">AI summary trigger</span>
-                <select id="summary-states">
-                  <option value="batched" data-i18n="manager.summary.states.batched">Batched milestones · every N steps (Recommended)</option>
-                  <option value="all" data-i18n="manager.summary.states.all">Every step</option>
-                  <option value="important" data-i18n="manager.summary.states.important">Key moments only</option>
-                  <option value="completed" data-i18n="manager.summary.states.completed">Completed only</option>
-                </select>
-              </label>
-              <label id="summary-batch-row" class="stack-field" for="summary-batch-size">
-                <span data-i18n="manager.summary.batchSize">Summarize every</span>
-                <select id="summary-batch-size">
-                  <option value="2">2</option>
-                  <option value="3">3</option>
-                  <option value="5">5</option>
-                  <option value="8">8</option>
-                </select>
-              </label>
-              <p id="summary-scope-hint" class="field-hint"></p>
+              <p id="summary-quiet-lock-hint" class="field-hint summary-lock-hint" data-i18n="manager.summary.quietLocked" hidden>
+                Results-only mode locks AI summaries to key outcomes only.
+              </p>
+              <div id="mgr-summary-batch-box" class="summary-batch-box">
+                <div class="range-col">
+                  <label class="range-head" for="summary-batch-size">
+                    <span data-i18n="manager.summary.batchSize">Batched milestone interval</span>
+                    <output id="summary-batch-size-value">Every 3 steps</output>
+                  </label>
+                  <input id="summary-batch-size" type="range" min="1" max="8" step="1" value="3" />
+                </div>
+                <p id="summary-scope-hint" class="field-hint"></p>
+              </div>
               <p class="field-hint" data-i18n="manager.summary.note">
                 Sends bounded public context to the selected model.
               </p>

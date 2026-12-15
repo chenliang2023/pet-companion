@@ -514,7 +514,13 @@ async function mountWidgetVm(t, onBridgeInvoke) {
       querySelector: (sel) => (sel === ".companion" ? getEl("companion") : null),
       querySelectorAll: () => [],
       createElement: (tag) => makeElement("", tag),
-      createDocumentFragment: () => ({ append: () => {} }),
+      createDocumentFragment: () => {
+        const frag = { children: [] };
+        frag.append = (...nodes) => {
+          frag.children.push(...nodes);
+        };
+        return frag;
+      },
       createTextNode: (v) => ({ textContent: v }),
       addEventListener: (type, fn) => addListener(docListeners, type, fn),
     },
@@ -752,4 +758,216 @@ test("readPetZipAsync decompresses both stored and deflated pet archives without
     assert.deepEqual(out.spritesheetBytes, sprite);
   }
   await assert.rejects(readPetZipAsync(Buffer.from("not-a-zip")), /ZIP/);
+});
+
+test("widget.js enforces 3-mode bubble filtering, realtime text/tool selectors, and bubbleAutoHideSec", async (t) => {
+  function readNodeText(node) {
+    if (!node) return "";
+    const own = typeof node.textContent === "string" ? node.textContent : "";
+    const kids = Array.isArray(node.children) ? node.children.map(readNodeText).join("") : "";
+    return `${own}${kids}`;
+  }
+
+  let persisted = {
+    width: 440,
+    height: 380,
+    fontSize: 13,
+    fontWeight: 400,
+    lineHeight: 1.55,
+    letterSpacing: 0,
+    fontFamily: "serif",
+    customFontFamily: "",
+    maxTasks: 5,
+    bubbleScope: "summary",
+    bubbleShowTools: "auto",
+    bubbleShowPhases: "auto",
+    bubbleShowText: true,
+    bubbleToolCategories: ["read", "edit", "command", "search", "web", "git", "test", "image", "plan", "other"],
+    bubbleAutoHideSec: 6,
+    bubbleSize: 3,
+    bubbleWidth: 200,
+    bubbleHeight: 108,
+    themePreset: "claude",
+    colorMode: "auto",
+    radiusStyle: "auto",
+    customColorsEnabled: false,
+    customColors: {
+      paper: "",
+      surface: "",
+      ink: "",
+      muted: "",
+      accent: "",
+      line: "",
+      accentSoft: "",
+    },
+  };
+
+  let currentTasks = [
+    {
+      id: "s1",
+      title: "排查日志",
+      state: "working",
+      activityPhase: "waiting-model",
+      activityAt: 100,
+      progress: "正在读取日志文件分析 504 原因",
+      progressAt: 110,
+      progressSource: "message",
+      lastTool: { name: "read_file", status: "success" },
+      lastToolAt: 100,
+      lastActiveAt: 110,
+    },
+    {
+      id: "s2",
+      key: "s2:1",
+      title: "整理文档",
+      state: "summarizing",
+      lastActiveAt: 90,
+    },
+  ];
+
+  const { ctx, getEl, dispatch, docListeners } = await mountWidgetVm(t, async (channel) => {
+    if (channel === "app.getAppearance") return { base: "light", locale: "zh-CN" };
+    if (channel === "pet.widget.settings") return { ...persisted, customColors: { ...persisted.customColors } };
+    if (channel === "pet.widget.state") {
+      return {
+        pet: null,
+        petScale: 1,
+        summariesEnabled: true,
+        widgetSettings: { ...persisted, customColors: { ...persisted.customColors } },
+        activity: {
+          tasks: currentTasks.map((item) => ({
+            ...item,
+            lastTool: item.lastTool ? { ...item.lastTool } : undefined,
+          })),
+          count: currentTasks.length,
+          available: true,
+        },
+      };
+    }
+    return {};
+  });
+
+  const recordedTimers = [];
+  const origSetTimeout = ctx.setTimeout;
+  const origClearTimeout = ctx.clearTimeout;
+  ctx.setTimeout = (fn, ms, ...args) => {
+    const id = origSetTimeout(fn, ms, ...args);
+    recordedTimers.push({ id, ms, fn });
+    return id;
+  };
+  ctx.clearTimeout = (id) => origClearTimeout(id);
+  t.after(() => {
+    for (const entry of recordedTimers) origClearTimeout(entry.id);
+  });
+
+  const flushTick = () => new Promise((resolve) => origSetTimeout(resolve, 30));
+
+  // 1. In summary mode, raw tools, raw message text, waiting-model, and summarizing stay suppressed
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, true);
+
+  // When a batched AI stage summary arrives in summary mode, it pops in the bubble
+  currentTasks[0] = {
+    ...currentTasks[0],
+    summaryProgress: "阶段汇总：已完成网关超时日志排查",
+    summaryProgressAt: 150,
+    lastActiveAt: 150,
+  };
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, false);
+  assert.ok(readNodeText(getEl("bubble-text")).includes("阶段汇总：已完成网关超时日志排查"));
+
+  // 2. Switching to quiet mode suppresses all working bubbles (even summaryProgress & notable phases)
+  persisted = { ...persisted, bubbleScope: "quiet" };
+  currentTasks[0] = {
+    ...currentTasks[0],
+    activityPhase: "retrying",
+    activityAt: 170,
+    lastActiveAt: 170,
+  };
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, true);
+
+  // 3. In "all" (realtime) mode with selected tool categories ["edit"] and bubbleShowText=false:
+  //    read_file is filtered out, edit_file shows "已修改代码", raw message text is suppressed, 10s timer schedules
+  recordedTimers.length = 0;
+  persisted = {
+    ...persisted,
+    bubbleScope: "all",
+    bubbleShowText: false,
+    bubbleToolCategories: ["edit"],
+    bubbleAutoHideSec: 10,
+  };
+  currentTasks[0] = {
+    ...currentTasks[0],
+    activityPhase: "waiting-model",
+    summaryProgress: null,
+    summaryProgressAt: 0,
+    progress: "助手正在修改限流逻辑",
+    progressAt: 210,
+    progressSource: "message",
+    lastTool: { name: "read_file", status: "success" },
+    lastToolAt: 220,
+    lastActiveAt: 220,
+  };
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, true);
+
+  currentTasks[0] = {
+    ...currentTasks[0],
+    lastTool: { name: "edit_file", status: "success" },
+    lastToolAt: 230,
+    lastActiveAt: 230,
+  };
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, false);
+  assert.ok(readNodeText(getEl("bubble-text")).includes("已修改代码"));
+  assert.ok(recordedTimers.some((entry) => entry.ms === 10000));
+
+  // 4. Enabling bubbleShowText=true with sticky autoHideSec=0 surfaces newer public progress text and disables auto-hide
+  recordedTimers.length = 0;
+  persisted = { ...persisted, bubbleShowText: true, bubbleAutoHideSec: 0 };
+  currentTasks[0] = {
+    ...currentTasks[0],
+    progress: "补充了单元测试，准备运行回归验证",
+    progressAt: 250,
+    lastActiveAt: 250,
+  };
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, false);
+  assert.ok(readNodeText(getEl("bubble-text")).includes("补充了单元测试，准备运行回归验证"));
+  assert.equal(recordedTimers.some((entry) => entry.ms >= 3000), false);
+
+  // 5. Setting bubbleAutoHideSec=4 resets timer on live sync and hides bubble when fired
+  recordedTimers.length = 0;
+  persisted = { ...persisted, bubbleAutoHideSec: 4 };
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  const timer4s = recordedTimers.find((entry) => entry.ms === 4000);
+  assert.ok(timer4s, "expected 4000ms working bubble auto-hide timer after live sync");
+  origClearTimeout(timer4s.id);
+  timer4s.fn();
+  assert.equal(getEl("bubble").hidden, true);
+
+  // 6. Quiet mode still shows waiting confirmation bubble immediately without auto-hiding it
+  recordedTimers.length = 0;
+  persisted = { ...persisted, bubbleScope: "quiet" };
+  currentTasks = [
+    {
+      id: "s3",
+      title: "确认方案",
+      state: "waiting",
+      waitingKind: "plan",
+      lastActiveAt: 300,
+    },
+  ];
+  dispatch(docListeners, "visibilitychange");
+  await flushTick();
+  assert.equal(getEl("bubble").hidden, false);
+  assert.equal(recordedTimers.some((entry) => entry.ms >= 3000), false);
 });

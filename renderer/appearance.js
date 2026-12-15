@@ -3,6 +3,18 @@
   const COLOR_MODES = ["auto", "light", "dark"];
   const RADIUS_STYLES = ["auto", "sharp", "soft", "round"];
   const FONT_FAMILIES = ["serif", "hand", "system", "custom"];
+  const TOOL_CATEGORIES = [
+    "read",
+    "edit",
+    "command",
+    "search",
+    "web",
+    "git",
+    "test",
+    "image",
+    "plan",
+    "other",
+  ];
   const CUSTOM_COLOR_KEYS = [
     "paper",
     "surface",
@@ -493,6 +505,11 @@
     bubbleSize: 3,
     bubbleWidth: 200,
     bubbleHeight: 108,
+    bubbleShowTools: "auto",
+    bubbleShowPhases: "auto",
+    bubbleShowText: true,
+    bubbleToolCategories: [...TOOL_CATEGORIES],
+    bubbleAutoHideSec: 6,
     themePreset: "claude",
     colorMode: "auto",
     radiusStyle: "auto",
@@ -626,6 +643,25 @@
           : defaults.bubbleSize,
       bubbleWidth: steppedNumber(raw.bubbleWidth, defaults.bubbleWidth, 140, 360, 10),
       bubbleHeight: steppedNumber(raw.bubbleHeight, defaults.bubbleHeight, 56, 320, 8),
+      bubbleShowTools: ["auto", "on", "off"].includes(raw.bubbleShowTools)
+        ? raw.bubbleShowTools
+        : defaults.bubbleShowTools,
+      bubbleShowPhases: ["auto", "on", "off"].includes(raw.bubbleShowPhases)
+        ? raw.bubbleShowPhases
+        : defaults.bubbleShowPhases,
+      bubbleShowText:
+        typeof raw.bubbleShowText === "boolean"
+          ? raw.bubbleShowText
+          : defaults.bubbleShowText,
+      bubbleToolCategories: Array.isArray(raw.bubbleToolCategories)
+        ? TOOL_CATEGORIES.filter((cat) => raw.bubbleToolCategories.includes(cat))
+        : [...defaults.bubbleToolCategories],
+      bubbleAutoHideSec:
+        typeof raw.bubbleAutoHideSec === "number" && Number.isFinite(raw.bubbleAutoHideSec)
+          ? raw.bubbleAutoHideSec <= 0
+            ? 0
+            : Math.round(Math.max(3, Math.min(30, raw.bubbleAutoHideSec)))
+          : defaults.bubbleAutoHideSec,
       themePreset: THEME_PRESETS.includes(raw.themePreset)
         ? raw.themePreset
         : defaults.themePreset,
@@ -819,7 +855,7 @@
       : "batched";
     const summaryBatchSize =
       typeof raw.summaryBatchSize === "number" && Number.isFinite(raw.summaryBatchSize)
-        ? Math.round(Math.max(2, Math.min(10, raw.summaryBatchSize)))
+        ? Math.round(Math.max(1, Math.min(8, raw.summaryBatchSize)))
         : 3;
     return {
       preset,
@@ -1034,6 +1070,7 @@
     colorModes: COLOR_MODES,
     radiusStyles: RADIUS_STYLES,
     fontFamilies: FONT_FAMILIES,
+    toolCategories: TOOL_CATEGORIES,
     customColorKeys: CUSTOM_COLOR_KEYS,
     defaults,
     normalize,

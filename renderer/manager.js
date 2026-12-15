@@ -43,15 +43,17 @@
   const POSTER_CONCURRENCY = 4;
   const activeSprites = new Map();
   const localThumbnails = new Map();
+  let activeSpriteBounds = null;
+  let activeSpriteMeasureToken = 0;
   let renderedActiveSpriteId = null;
   let pageSize = 12;
   let bubblePreviewExpanded = false;
+  let bubblePreviewScene = 'summary';
   let bubblePreviewRaf = 0;
   let bubbleResizeObserver = null;
   let appearanceAutoSaveTimer = 0;
   let appearanceEditRevision = 0;
   let appearanceSaveQueue = Promise.resolve();
-  let autoNarrowedFromState = null;
   const feedbackTimers = new WeakMap();
   const MAX_ACTIVE_SPRITES_CACHE = 4;
   const MAX_LOCAL_THUMBS_CACHE = 48;
@@ -231,6 +233,111 @@
     return value.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '');
   }
 
+  function measureSpriteBounds(dataUrl, rows) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const cols = 8;
+          const cellW = Math.floor(img.naturalWidth / cols);
+          const cellH = Math.floor(img.naturalHeight / rows);
+          if (!cellW || !cellH) return resolve(null);
+          const canvas = document.createElement('canvas');
+          canvas.width = cellW;
+          canvas.height = cellH;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return resolve(null);
+          let minX = cellW;
+          let minY = cellH;
+          let maxX = -1;
+          let maxY = -1;
+          const samples = [
+            [0, 0],
+            [0, 1],
+            [0, 2],
+            [0, 3],
+            [0, 4],
+            [0, 5],
+            [7, 0]
+          ];
+          for (const [r, c] of samples) {
+            if (r >= rows) continue;
+            ctx.clearRect(0, 0, cellW, cellH);
+            ctx.drawImage(img, c * cellW, r * cellH, cellW, cellH, 0, 0, cellW, cellH);
+            const { data: pixels } = ctx.getImageData(0, 0, cellW, cellH);
+            for (let y = 0; y < cellH; y++) {
+              for (let x = 0; x < cellW; x++) {
+                if (pixels[(y * cellW + x) * 4 + 3] > 24) {
+                  if (x < minX) minX = x;
+                  if (y < minY) minY = y;
+                  if (x > maxX) maxX = x;
+                  if (y > maxY) maxY = y;
+                }
+              }
+            }
+          }
+          if (maxX < minX || maxY < minY) return resolve(null);
+          resolve({
+            leftRatio: minX / cellW,
+            topRatio: minY / cellH,
+            widthRatio: (maxX - minX + 1) / cellW,
+            heightRatio: (maxY - minY + 1) / cellH
+          });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
+    });
+  }
+
+  function syncBubblePreviewPet() {
+    const wrap = $('mgr-bubble-pet-wrap');
+    const spriteEl = $('mgr-bubble-preview-sprite');
+    const fallbackEl = $('mgr-bubble-preview-fallback');
+    const groundEl = $('mgr-bubble-pet-ground');
+    const canvas = $('mgr-bubble-stage-canvas');
+    if (!wrap || !spriteEl || !fallbackEl) return;
+
+    const bubbleW = Number(widgetSettings?.bubbleWidth) || 200;
+    const avail = canvas?.clientWidth ? Math.max(0, Math.round(canvas.clientWidth - 20)) : 0;
+    const fitRatio = avail > 0 && bubbleW > avail ? Math.max(0.5, avail / bubbleW) : 1;
+    const effectiveScale = state.petScale * fitRatio;
+
+    if (!spriteEl.hidden) {
+      const fullW = Math.round(112 * effectiveScale);
+      const fullH = Math.round(122 * effectiveScale);
+      const bounds = activeSpriteBounds || {
+        leftRatio: 0.14,
+        topRatio: 0.14,
+        widthRatio: 0.72,
+        heightRatio: 0.78
+      };
+      const pad = Math.max(2, Math.round(4 * fitRatio));
+      const hitLeft = Math.max(0, Math.floor(bounds.leftRatio * fullW) - pad);
+      const hitTop = Math.max(0, Math.floor(bounds.topRatio * fullH) - pad);
+      const hitW = Math.max(40, Math.min(fullW, Math.ceil(bounds.widthRatio * fullW) + pad * 2));
+      const hitH = Math.max(40, Math.min(fullH, Math.ceil(bounds.heightRatio * fullH) + pad * 2));
+      wrap.style.width = `${hitW}px`;
+      wrap.style.height = `${hitH}px`;
+      spriteEl.style.width = `${fullW}px`;
+      spriteEl.style.height = `${fullH}px`;
+      spriteEl.style.left = `${-hitLeft}px`;
+      spriteEl.style.top = `${-hitTop}px`;
+    } else {
+      const hitW = Math.max(44, Math.ceil(56 * effectiveScale) + 10);
+      const hitH = Math.max(48, Math.ceil(62 * effectiveScale) + 10);
+      wrap.style.width = `${hitW}px`;
+      wrap.style.height = `${hitH}px`;
+      fallbackEl.style.setProperty('--preview-pet-scale', effectiveScale.toFixed(3));
+    }
+    if (groundEl) {
+      groundEl.style.width = `${Math.round(38 * effectiveScale)}px`;
+      groundEl.style.height = `${Math.max(4, Math.round(6 * effectiveScale))}px`;
+    }
+  }
+
   function syncScaleUI() {
     $('pet-scale').value = String(state.petScale);
     $('pet-scale-value').textContent = `${state.petScale.toFixed(2)}×`;
@@ -238,6 +345,10 @@
     const previewScale = (0.9 + (state.petScale - 0.75) * 0.24).toFixed(3);
     $('active-sprite').style.transform = `translate(-50%, -52%) scale(${previewScale})`;
     $('active-fallback').style.transform = `translate(-50%, -44%) scale(${previewScale})`;
+    syncBubblePreviewPet();
+    if (typeof syncBubblePreviewOverflow === 'function') {
+      syncBubblePreviewOverflow();
+    }
   }
 
   function startSpriteLoop(element, spriteData, intervalMs) {
@@ -274,6 +385,8 @@
     const fallbackEl = $('active-fallback');
     const bubbleSpriteEl = $('mgr-bubble-preview-sprite');
     const bubbleFallbackEl = $('mgr-bubble-preview-fallback');
+    const measureToken = ++activeSpriteMeasureToken;
+    activeSpriteBounds = null;
     if (!spriteData?.spritesheetBase64) {
       renderedActiveSpriteId = null;
       spriteEl.hidden = true;
@@ -293,11 +406,19 @@
     stopActivePreview = startSpriteLoop(spriteEl, spriteData, 180);
     if (bubbleSpriteEl && bubbleFallbackEl) {
       const rows = spriteData.version === 2 ? 11 : 9;
-      bubbleSpriteEl.style.backgroundImage = `url(data:image/webp;base64,${spriteData.spritesheetBase64})`;
+      const dataUrl = `data:image/webp;base64,${spriteData.spritesheetBase64}`;
+      bubbleSpriteEl.style.backgroundImage = `url(${dataUrl})`;
       bubbleSpriteEl.style.backgroundSize = `800% ${rows * 100}%`;
       bubbleSpriteEl.style.backgroundPosition = '0% 0%';
       bubbleSpriteEl.hidden = false;
       bubbleFallbackEl.hidden = true;
+      void measureSpriteBounds(dataUrl, rows).then(bounds => {
+        if (measureToken !== activeSpriteMeasureToken) return;
+        if (bounds) {
+          activeSpriteBounds = bounds;
+          syncBubblePreviewPet();
+        }
+      });
     }
     syncScaleUI();
   }
@@ -386,7 +507,6 @@
     }
     if (state.tab === 'market' && state.catalogError) $('result-count').textContent = pets.length ? t('manager.count.cached') : t('manager.count.failed');
 
-    $('scale-section').hidden = state.tab !== 'library';
     $('catalog-page-size').hidden = state.tab !== 'market';
     $('catalog-pages').hidden = state.tab !== 'market' || totalPages <= 1;
     $('page-label').textContent = `${page} / ${totalPages}`;
@@ -577,7 +697,6 @@
     const isSettings = tab === 'settings';
     $('catalog-view').hidden = isSettings;
     $('settings-view').hidden = !isSettings;
-    $('scale-section').hidden = tab !== 'library';
     closeDetails();
     say('');
     if (isSettings) {
@@ -746,6 +865,7 @@
         state.petScale = clampScale(result.petScale);
         syncScaleUI();
       }
+      setFeedback($('mgr-bubble-feedback'), t('theme.saved'), false);
     } catch (error) {
       say(t('manager.scale.error', { error: error.message }), true);
     }
@@ -927,6 +1047,19 @@
 
   loadSummarySettings();
   /* Appearance, theme, typography & persona controls */
+  const TOOL_CATEGORIES = appearance?.toolCategories || [
+    'read',
+    'edit',
+    'command',
+    'search',
+    'web',
+    'git',
+    'test',
+    'image',
+    'plan',
+    'other'
+  ];
+
   const defaultAppearance = appearance?.defaults || {
     width: 440,
     height: 380,
@@ -941,6 +1074,11 @@
     bubbleSize: 3,
     bubbleWidth: 200,
     bubbleHeight: 108,
+    bubbleShowTools: 'auto',
+    bubbleShowPhases: 'auto',
+    bubbleShowText: true,
+    bubbleToolCategories: [...TOOL_CATEGORIES],
+    bubbleAutoHideSec: 6,
     themePreset: 'claude',
     colorMode: 'auto',
     radiusStyle: 'auto',
@@ -968,15 +1106,46 @@
   let lastRunPreview = null;
   let previewInFlight = false;
 
-  const ALLOWED_SUMMARY_STATES = {
-    quiet: ['important', 'completed'],
-    summary: ['batched', 'important', 'completed'],
-    all: ['batched', 'all', 'important', 'completed']
-  };
-
   function normalizedBubbleScope(scope) {
     if (scope === 'milestones') return 'summary';
     return ['quiet', 'summary', 'all'].includes(scope) ? scope : 'summary';
+  }
+
+  function defaultSceneForScope(scope) {
+    const s = normalizedBubbleScope(scope);
+    if (s === 'quiet') return 'completed';
+    if (s === 'all') return 'tool';
+    return 'summary';
+  }
+
+  function durationLabelForSec(sec) {
+    const n = Number(sec);
+    if (n === 0) return t('manager.bubble.autoHide.sticky');
+    const rounded = Number.isFinite(n) ? Math.round(n) : 6;
+    if ([4, 6, 10, 15].includes(rounded)) return t(`manager.bubble.autoHide.${rounded}`);
+    return t('manager.bubble.autoHide.custom', { sec: rounded });
+  }
+
+  function renderModeSummaryLine() {
+    const el = $('mgr-mode-summary');
+    if (!el) return;
+    const scope = normalizedBubbleScope(widgetSettings.bubbleScope);
+    const phases = widgetSettings.bubbleShowPhases === 'off' ? 'off' : 'auto';
+    const parts = [t(`manager.bubble.mode.${scope}.summary`)];
+    if (scope === 'all') {
+      parts.push(t(widgetSettings.bubbleShowText === false ? 'manager.bubble.summaryTextOff' : 'manager.bubble.summaryTextOn'));
+      const selectedCount = Array.isArray(widgetSettings.bubbleToolCategories)
+        ? widgetSettings.bubbleToolCategories.length
+        : TOOL_CATEGORIES.length;
+      parts.push(t('manager.bubble.summaryToolsCount', { count: selectedCount, total: TOOL_CATEGORIES.length }));
+    }
+    if (scope !== 'quiet') {
+      if (phases === 'off') {
+        parts.push(t('manager.bubble.summaryPhasesOverride', { state: t('manager.bubble.phaseOff') }));
+      }
+      parts.push(t('manager.bubble.summaryDuration', { duration: durationLabelForSec(widgetSettings.bubbleAutoHideSec) }));
+    }
+    el.textContent = parts.join(' · ');
   }
 
   function setFeedback(el, message, isError = false, timeoutMs = 2400) {
@@ -1044,10 +1213,11 @@
     preview.classList.toggle('expanded', bubblePreviewExpanded);
     const w = Number(widgetSettings.bubbleWidth) || 200;
     const h = Number(widgetSettings.bubbleHeight) || 108;
+    const scaleText = state.petScale.toFixed(2);
     const avail = canvas?.clientWidth ? Math.max(0, Math.round(canvas.clientWidth - 20)) : 0;
     $('mgr-bubble-dims').textContent = avail > 0 && w > avail
-      ? t('manager.bubble.scaledNote', { width: w, height: h, shown: avail })
-      : t('manager.bubble.dims', { width: w, height: h });
+      ? t('manager.bubble.scaledNote', { width: w, height: h, shown: avail, scale: scaleText })
+      : t('manager.bubble.dims', { width: w, height: h, scale: scaleText });
     if ($('settings-view').hidden || $('settings-panel-alerts').hidden) return;
     const overflows = !bubblePreviewExpanded && contentEl.scrollHeight > contentEl.clientHeight + 2;
     contentEl.classList.toggle('is-clipped', overflows);
@@ -1060,7 +1230,16 @@
   function renderBubblePreview() {
     const preview = $('mgr-bubble-preview');
     if (!preview) return;
-    const scope = normalizedBubbleScope(widgetSettings.bubbleScope);
+    const scene = ['completed', 'summary', 'tool', 'waiting'].includes(bubblePreviewScene)
+      ? bubblePreviewScene
+      : 'summary';
+    const sampleKey = scene === 'completed' ? 'quiet' : scene;
+    const previewState = scene === 'completed' ? 'completed' : scene === 'waiting' ? 'waiting' : 'working';
+    document.querySelectorAll('#mgr-bubble-preview-scenes .preview-scene-pill').forEach(btn => {
+      const active = btn.dataset.previewScene === scene;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
     const w = Number(widgetSettings.bubbleWidth) || 200;
     const h = Number(widgetSettings.bubbleHeight) || 108;
     const expandedW = Math.min(440, Math.max(w + 68, Math.round(w * 1.35)));
@@ -1069,64 +1248,39 @@
     preview.style.setProperty('--preview-bubble-expanded-width', `${expandedW}px`);
     preview.style.setProperty('--preview-bubble-height', `${h}px`);
     preview.style.setProperty('--preview-bubble-font-size', `${fontPx}px`);
-    preview.dataset.state = scope === 'quiet' ? 'completed' : 'working';
-    $('mgr-bubble-preview-state').textContent = t(`manager.bubble.sample.${scope}.state`);
-    $('mgr-bubble-preview-title').textContent = t(`manager.bubble.sample.${scope}.title`);
-    $('mgr-bubble-preview-text').textContent = t(`manager.bubble.sample.${scope}.text`);
+    preview.dataset.state = previewState;
+    $('mgr-bubble-preview-state').textContent = t(`manager.bubble.sample.${sampleKey}.state`);
+    $('mgr-bubble-preview-title').textContent = t(`manager.bubble.sample.${sampleKey}.title`);
+    $('mgr-bubble-preview-text').textContent = t(`manager.bubble.sample.${sampleKey}.text`);
+    syncBubblePreviewPet();
     syncBubblePreviewOverflow();
     if (bubblePreviewRaf) cancelAnimationFrame(bubblePreviewRaf);
     bubblePreviewRaf = requestAnimationFrame(() => {
       bubblePreviewRaf = 0;
+      syncBubblePreviewPet();
       syncBubblePreviewOverflow();
     });
   }
 
-  function syncSummaryStateOptionsForScope(scope) {
+  function applyRecommendedTriggerForScope(scope) {
     const normalized = normalizedBubbleScope(scope);
-    const allowed = ALLOWED_SUMMARY_STATES[normalized] || ALLOWED_SUMMARY_STATES.summary;
-    const select = $('summary-states');
-    if (select) {
-      select.replaceChildren(...allowed.map(val => new Option(t(`manager.summary.states.${val}`), val)));
-    }
-    const hint = $('summary-scope-hint');
-    if (hint) {
-      hint.textContent = t(`manager.summary.scopeHint.${normalized}`);
-    }
-    return allowed;
-  }
-
-  function reconcileSummaryStateWithScope(scope, { allowRestore = false, persist = false } = {}) {
-    const normalized = normalizedBubbleScope(scope);
-    const allowed = ALLOWED_SUMMARY_STATES[normalized] || ALLOWED_SUMMARY_STATES.summary;
     let nextState = personaSettings.summaryStates;
-    let changed = false;
-
-    if (!allowed.includes(personaSettings.summaryStates)) {
-      if (!autoNarrowedFromState) autoNarrowedFromState = personaSettings.summaryStates;
-      nextState = normalized === 'quiet' ? 'important' : 'batched';
-      changed = nextState !== personaSettings.summaryStates;
-    } else if (allowRestore && autoNarrowedFromState) {
-      if (allowed.includes(autoNarrowedFromState)) {
-        if (personaSettings.summaryStates !== autoNarrowedFromState) {
-          nextState = autoNarrowedFromState;
-          changed = true;
-        }
-        autoNarrowedFromState = null;
-      } else if (normalized === 'summary' && autoNarrowedFromState === 'all') {
-        if (personaSettings.summaryStates !== 'batched') {
-          nextState = 'batched';
-          changed = true;
-        }
+    let nextBatchSize = personaSettings.summaryBatchSize || 3;
+    if (normalized === 'quiet') {
+      nextState = 'important';
+    } else {
+      if (personaSettings.summaryStates === 'all') {
+        nextBatchSize = 1;
       }
+      nextState = 'batched';
     }
-
-    if (changed) {
-      personaSettings = { ...personaSettings, summaryStates: nextState };
-      if (persist) {
-        void savePersonaConfig({ ...committedPersona, summaryStates: nextState }, { feedbackEl: null, preserveSummaryOnly: true });
-      }
+    if (nextState !== personaSettings.summaryStates || nextBatchSize !== personaSettings.summaryBatchSize) {
+      personaSettings = { ...personaSettings, summaryStates: nextState, summaryBatchSize: nextBatchSize };
+      void savePersonaConfig(
+        { ...committedPersona, summaryStates: nextState, summaryBatchSize: nextBatchSize },
+        { feedbackEl: null, preserveSummaryOnly: true }
+      );
     }
-    return changed;
   }
 
   function renderAppearanceControls() {
@@ -1156,13 +1310,49 @@
     $('mgr-letter-spacing-value').textContent = formatLetterSpacing(widgetSettings.letterSpacing);
     setRangeProgress($('mgr-letter-spacing'), widgetSettings.letterSpacing, -0.02, 0.08);
     $('mgr-font-preview').style.fontSize = `${widgetSettings.fontSize}px`;
-    $('mgr-bubble-scope').value = normalizedBubbleScope(widgetSettings.bubbleScope);
+    const scope = normalizedBubbleScope(widgetSettings.bubbleScope);
+    document.querySelectorAll('#mgr-bubble-modes .bubble-mode-card').forEach(btn => {
+      const active = btn.dataset.bubbleMode === scope;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const realtimeBox = $('mgr-realtime-sources');
+    if (realtimeBox) realtimeBox.hidden = scope !== 'all';
+    const bubbleFold = $('mgr-bubble-custom-fold');
+    if (bubbleFold) bubbleFold.hidden = scope === 'quiet';
+    const showTextInput = $('mgr-bubble-show-text');
+    if (showTextInput) showTextInput.checked = widgetSettings.bubbleShowText !== false;
+    const selectedCats = Array.isArray(widgetSettings.bubbleToolCategories)
+      ? widgetSettings.bubbleToolCategories
+      : TOOL_CATEGORIES;
+    document.querySelectorAll('#mgr-bubble-tool-categories .tool-cat-chip').forEach(btn => {
+      const active = selectedCats.includes(btn.dataset.toolCat);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const toggleAllBtn = $('mgr-bubble-tools-toggle-all');
+    if (toggleAllBtn) {
+      toggleAllBtn.textContent = selectedCats.length === TOOL_CATEGORIES.length
+        ? t('manager.bubble.toolsClearAll')
+        : t('manager.bubble.toolsSelectAll');
+    }
+    $('mgr-bubble-show-phases').value = widgetSettings.bubbleShowPhases === 'off' ? 'off' : 'auto';
+    const hideSec = String(widgetSettings.bubbleAutoHideSec ?? 6);
+    const autoHideSel = $('mgr-bubble-autohide');
+    if (autoHideSel) {
+      if ([...autoHideSel.options].some(o => o.value === hideSec)) {
+        autoHideSel.value = hideSec;
+      } else {
+        autoHideSel.value = '6';
+      }
+    }
     $('mgr-bubble-width').value = String(widgetSettings.bubbleWidth);
     $('mgr-bubble-width-value').textContent = `${widgetSettings.bubbleWidth} px`;
     setRangeProgress($('mgr-bubble-width'), widgetSettings.bubbleWidth, 140, 360);
     $('mgr-bubble-height').value = String(widgetSettings.bubbleHeight);
     $('mgr-bubble-height-value').textContent = `${widgetSettings.bubbleHeight} px`;
     setRangeProgress($('mgr-bubble-height'), widgetSettings.bubbleHeight, 56, 320);
+    renderModeSummaryLine();
     syncColorInputsUI();
     renderBubblePreview();
   }
@@ -1172,12 +1362,6 @@
     if (!sel) return;
     for (const opt of sel.options) {
       opt.textContent = t('manager.pageSize', { count: opt.value });
-    }
-    const batchSel = $('summary-batch-size');
-    if (batchSel) {
-      for (const opt of batchSel.options) {
-        opt.textContent = t('manager.summary.batchUnit', { count: opt.value });
-      }
     }
   }
 
@@ -1200,13 +1384,28 @@
       $('mgr-custom-prompt').value = personaSettings.customPrompt || '';
     }
     const scope = normalizedBubbleScope(widgetSettings.bubbleScope);
-    const allowedStates = syncSummaryStateOptionsForScope(scope);
-    const displayedSummaryState = allowedStates.includes(personaSettings.summaryStates)
-      ? personaSettings.summaryStates
-      : (scope === 'quiet' ? 'important' : 'batched');
-    $('summary-states').value = displayedSummaryState;
-    $('summary-batch-size').value = String(personaSettings.summaryBatchSize || 3);
-    $('summary-batch-row').hidden = displayedSummaryState !== 'batched' || scope === 'quiet';
+    const isQuiet = scope === 'quiet';
+    const lockHint = $('summary-quiet-lock-hint');
+    if (lockHint) lockHint.hidden = !isQuiet;
+    const batchBox = $('mgr-summary-batch-box');
+    if (batchBox) batchBox.hidden = isQuiet;
+    const rawBatch = personaSettings.summaryStates === 'all' ? 1 : Number(personaSettings.summaryBatchSize);
+    const batchSize = Number.isFinite(rawBatch) ? Math.max(1, Math.min(8, Math.round(rawBatch))) : 3;
+    const batchInput = $('summary-batch-size');
+    if (batchInput) {
+      batchInput.value = String(batchSize);
+      setRangeProgress(batchInput, batchSize, 1, 8);
+    }
+    const batchValEl = $('summary-batch-size-value');
+    if (batchValEl) {
+      batchValEl.textContent = batchSize === 1
+        ? t('manager.summary.batchEveryOne')
+        : t('manager.summary.batchUnit', { count: batchSize });
+    }
+    const hintEl = $('summary-scope-hint');
+    if (hintEl) {
+      hintEl.textContent = t(`manager.summary.scopeHint.${scope}`);
+    }
 
     const previewKind = $('mgr-preview-state').value || 'completed';
     const metaEl = $('mgr-preview-meta');
@@ -1337,12 +1536,12 @@
       if (force || (!appearanceDirty && !appearanceAutoSaveTimer)) {
         widgetSettings = appearance ? appearance.normalize(ws) : { ...defaultAppearance, ...ws };
         committedWidgetSettings = appearance ? appearance.normalize(ws) : { ...widgetSettings };
+        if (force) bubblePreviewScene = defaultSceneForScope(widgetSettings.bubbleScope);
         renderAppearanceControls();
       }
       if (force || !personaDirty) {
         personaSettings = personaCopy ? personaCopy.normalize(ps) : { ...defaultPersona, ...ps };
         committedPersona = personaCopy ? personaCopy.normalize(ps) : { ...personaSettings };
-        reconcileSummaryStateWithScope(widgetSettings.bubbleScope, { allowRestore: false, persist: true });
         renderPersonaControls();
       }
     } catch {
@@ -1528,7 +1727,12 @@
       bubbleScope: widgetSettings.bubbleScope,
       bubbleSize: widgetSettings.bubbleSize,
       bubbleWidth: widgetSettings.bubbleWidth,
-      bubbleHeight: widgetSettings.bubbleHeight
+      bubbleHeight: widgetSettings.bubbleHeight,
+      bubbleShowTools: widgetSettings.bubbleShowTools,
+      bubbleShowPhases: widgetSettings.bubbleShowPhases,
+      bubbleShowText: widgetSettings.bubbleShowText,
+      bubbleToolCategories: widgetSettings.bubbleToolCategories,
+      bubbleAutoHideSec: widgetSettings.bubbleAutoHideSec
     }) : { ...defaultAppearance };
     appearanceDirty = true;
     renderAppearanceControls();
@@ -1539,17 +1743,40 @@
     clearTimeout(appearanceAutoSaveTimer);
     appearanceAutoSaveTimer = 0;
     bubblePreviewExpanded = false;
+    bubblePreviewScene = 'summary';
     widgetSettings = appearance ? appearance.normalize({
       ...widgetSettings,
       bubbleScope: defaultAppearance.bubbleScope,
       bubbleSize: defaultAppearance.bubbleSize,
       bubbleWidth: defaultAppearance.bubbleWidth,
-      bubbleHeight: defaultAppearance.bubbleHeight
-    }) : { ...widgetSettings, bubbleScope: 'summary', bubbleWidth: 200, bubbleHeight: 108 };
+      bubbleHeight: defaultAppearance.bubbleHeight,
+      bubbleShowTools: defaultAppearance.bubbleShowTools,
+      bubbleShowPhases: defaultAppearance.bubbleShowPhases,
+      bubbleShowText: defaultAppearance.bubbleShowText,
+      bubbleToolCategories: [...TOOL_CATEGORIES],
+      bubbleAutoHideSec: defaultAppearance.bubbleAutoHideSec
+    }) : {
+      ...widgetSettings,
+      bubbleScope: 'summary',
+      bubbleWidth: 200,
+      bubbleHeight: 108,
+      bubbleShowTools: 'auto',
+      bubbleShowPhases: 'auto',
+      bubbleShowText: true,
+      bubbleToolCategories: [...TOOL_CATEGORIES],
+      bubbleAutoHideSec: 6
+    };
+    state.petScale = 1;
+    syncScaleUI();
+    void invoke('pet.library.setScale', { scale: 1 }).catch(() => {});
     appearanceDirty = true;
     renderAppearanceControls();
-    reconcileSummaryStateWithScope(widgetSettings.bubbleScope, { allowRestore: true, persist: true });
+    personaSettings = { ...personaSettings, summaryStates: 'batched', summaryBatchSize: 3 };
     renderPersonaControls();
+    void savePersonaConfig(
+      { ...committedPersona, summaryStates: 'batched', summaryBatchSize: 3 },
+      { feedbackEl: null, preserveSummaryOnly: true }
+    );
     scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
   });
 
@@ -1653,28 +1880,90 @@
     });
   });
 
-  $('summary-states').addEventListener('change', event => {
-    const summaryStates = event.target.value;
-    autoNarrowedFromState = null;
-    personaSettings = { ...personaSettings, summaryStates };
-    $('summary-batch-row').hidden = summaryStates !== 'batched' || normalizedBubbleScope(widgetSettings.bubbleScope) === 'quiet';
-    void savePersonaConfig({ ...committedPersona, summaryStates }, { feedbackEl: null, preserveSummaryOnly: true });
+  $('summary-batch-size').addEventListener('input', event => {
+    const raw = Number(event.target.value);
+    const summaryBatchSize = Number.isFinite(raw) ? Math.max(1, Math.min(8, Math.round(raw))) : 3;
+    personaSettings = { ...personaSettings, summaryStates: 'batched', summaryBatchSize };
+    renderPersonaControls();
   });
 
   $('summary-batch-size').addEventListener('change', event => {
-    const summaryBatchSize = Number(event.target.value) || 3;
-    personaSettings = { ...personaSettings, summaryBatchSize };
-    void savePersonaConfig({ ...committedPersona, summaryBatchSize }, { feedbackEl: null, preserveSummaryOnly: true });
+    const raw = Number(event.target.value);
+    const summaryBatchSize = Number.isFinite(raw) ? Math.max(1, Math.min(8, Math.round(raw))) : 3;
+    personaSettings = { ...personaSettings, summaryStates: 'batched', summaryBatchSize };
+    renderPersonaControls();
+    void savePersonaConfig({ ...committedPersona, summaryStates: 'batched', summaryBatchSize }, { feedbackEl: null, preserveSummaryOnly: true });
   });
 
-  $('mgr-bubble-scope').addEventListener('change', event => {
-    const bubbleScope = event.target.value;
+  $('mgr-bubble-preview-scenes').addEventListener('click', event => {
+    const btn = event.target.closest('[data-preview-scene]');
+    if (!btn) return;
+    bubblePreviewScene = btn.dataset.previewScene;
     bubblePreviewExpanded = false;
+    renderBubblePreview();
+  });
+
+  $('mgr-bubble-modes').addEventListener('click', event => {
+    const btn = event.target.closest('[data-bubble-mode]');
+    if (!btn) return;
+    const bubbleScope = btn.dataset.bubbleMode;
+    bubblePreviewExpanded = false;
+    bubblePreviewScene = defaultSceneForScope(bubbleScope);
     widgetSettings = { ...widgetSettings, bubbleScope };
     appearanceDirty = true;
     renderAppearanceControls();
-    reconcileSummaryStateWithScope(bubbleScope, { allowRestore: true, persist: true });
+    applyRecommendedTriggerForScope(bubbleScope);
     renderPersonaControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-show-text').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, bubbleShowText: event.target.checked };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-tool-categories').addEventListener('click', event => {
+    const chip = event.target.closest('[data-tool-cat]');
+    if (!chip) return;
+    const cat = chip.dataset.toolCat;
+    const current = Array.isArray(widgetSettings.bubbleToolCategories)
+      ? widgetSettings.bubbleToolCategories
+      : [...TOOL_CATEGORIES];
+    const exists = current.includes(cat);
+    const next = exists
+      ? current.filter(item => item !== cat)
+      : TOOL_CATEGORIES.filter(item => item === cat || current.includes(item));
+    widgetSettings = { ...widgetSettings, bubbleToolCategories: next };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-tools-toggle-all').addEventListener('click', () => {
+    const current = Array.isArray(widgetSettings.bubbleToolCategories)
+      ? widgetSettings.bubbleToolCategories
+      : [...TOOL_CATEGORIES];
+    const next = current.length === TOOL_CATEGORIES.length ? [] : [...TOOL_CATEGORIES];
+    widgetSettings = { ...widgetSettings, bubbleToolCategories: next };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-show-phases').addEventListener('change', event => {
+    widgetSettings = { ...widgetSettings, bubbleShowPhases: event.target.value };
+    appearanceDirty = true;
+    renderAppearanceControls();
+    scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
+  });
+
+  $('mgr-bubble-autohide').addEventListener('change', event => {
+    const val = Number(event.target.value);
+    widgetSettings = { ...widgetSettings, bubbleAutoHideSec: Number.isFinite(val) ? val : 6 };
+    appearanceDirty = true;
+    renderAppearanceControls();
     scheduleWidgetAppearanceSave({ immediate: true, feedbackEl: $('mgr-bubble-feedback'), messageKey: 'theme.saved' });
   });
 

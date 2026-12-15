@@ -47,6 +47,22 @@ test("widget preferences persist through public bridge, migrate legacy values, a
     customFontFamily: "",
     maxTasks: 5,
     bubbleScope: "summary",
+    bubbleShowTools: "auto",
+    bubbleShowPhases: "auto",
+    bubbleShowText: true,
+    bubbleToolCategories: [
+      "read",
+      "edit",
+      "command",
+      "search",
+      "web",
+      "git",
+      "test",
+      "image",
+      "plan",
+      "other",
+    ],
+    bubbleAutoHideSec: 6,
     bubbleSize: 3,
     bubbleWidth: 200,
     bubbleHeight: 108,
@@ -80,6 +96,11 @@ test("widget preferences persist through public bridge, migrate legacy values, a
     customFontFamily: "LXGW WenKai",
     maxTasks: 8,
     bubbleScope: "all",
+    bubbleShowTools: "on",
+    bubbleShowPhases: "off",
+    bubbleShowText: false,
+    bubbleToolCategories: ["edit", "test"],
+    bubbleAutoHideSec: 10,
     bubbleSize: 4,
     bubbleWidth: 160,
     bubbleHeight: 80,
@@ -157,6 +178,9 @@ test("widget preferences persist through public bridge, migrate legacy values, a
       fontFamily: "hand",
       maxTasks: 0,
       bubbleScope: "quiet",
+      bubbleShowTools: "on",
+      bubbleShowPhases: "off",
+      bubbleAutoHideSec: 1,
       bubbleSize: 0,
       bubbleWidth: 60,
       bubbleHeight: 10,
@@ -173,6 +197,9 @@ test("widget preferences persist through public bridge, migrate legacy values, a
       fontFamily: "hand",
       maxTasks: 1,
       bubbleScope: "quiet",
+      bubbleShowTools: "on",
+      bubbleShowPhases: "off",
+      bubbleAutoHideSec: 3,
       bubbleSize: 1,
       bubbleWidth: 140,
       bubbleHeight: 56,
@@ -190,6 +217,7 @@ test("widget preferences persist through public bridge, migrate legacy values, a
       fontFamily: "system",
       maxTasks: 99,
       bubbleScope: "all",
+      bubbleAutoHideSec: 99,
       bubbleSize: 99,
       bubbleWidth: 900,
       bubbleHeight: 900,
@@ -206,11 +234,52 @@ test("widget preferences persist through public bridge, migrate legacy values, a
       fontFamily: "system",
       maxTasks: 20,
       bubbleScope: "all",
+      bubbleAutoHideSec: 30,
       bubbleSize: 5,
       bubbleWidth: 360,
       bubbleHeight: 320,
       themePreset: "lavender",
     },
+  );
+
+  // bubbleAutoHideSec <= 0 disables auto-hide (normalizes to 0)
+  assert.equal(
+    (
+      await plugin.onPanelInvoke("pet.widget.saveSettings", {
+        width: 440,
+        height: 380,
+        fontSize: 13,
+        fontFamily: "serif",
+        bubbleAutoHideSec: -5,
+      })
+    ).bubbleAutoHideSec,
+    0,
+  );
+  assert.equal(
+    (
+      await plugin.onPanelInvoke("pet.widget.saveSettings", {
+        width: 440,
+        height: 380,
+        fontSize: 13,
+        fontFamily: "serif",
+        bubbleAutoHideSec: 0,
+      })
+    ).bubbleAutoHideSec,
+    0,
+  );
+
+  // Empty bubbleToolCategories=[] preserves empty selection rather than resetting to defaults
+  assert.deepEqual(
+    (
+      await plugin.onPanelInvoke("pet.widget.saveSettings", {
+        width: 440,
+        height: 380,
+        fontSize: 13,
+        fontFamily: "serif",
+        bubbleToolCategories: [],
+      })
+    ).bubbleToolCategories,
+    [],
   );
 
   // Security validation rejects CSS injection and invalid enums/colors
@@ -223,6 +292,13 @@ test("widget preferences persist through public bridge, migrate legacy values, a
     { width: 400, height: 300, fontSize: 12, letterSpacing: "wide", fontFamily: "serif" },
     { width: 400, height: 300, fontSize: 12, fontFamily: "serif", maxTasks: "5" },
     { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleScope: "invalid" },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleShowTools: "invalid" },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleShowPhases: 1 },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleShowText: "yes" },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleToolCategories: ["bogus"] },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleToolCategories: "read" },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleAutoHideSec: "6" },
+    { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleAutoHideSec: NaN },
     { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleSize: "big" },
     { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleWidth: "narrow" },
     { width: 400, height: 300, fontSize: 12, fontFamily: "serif", bubbleHeight: NaN },
@@ -253,6 +329,11 @@ test("widget preferences persist through public bridge, migrate legacy values, a
     customFontFamily: 'Bad"Font',
     maxTasks: "many",
     bubbleScope: "bogus",
+    bubbleShowTools: 123,
+    bubbleShowPhases: "bogus",
+    bubbleShowText: "no",
+    bubbleToolCategories: "bad",
+    bubbleAutoHideSec: NaN,
     bubbleSize: "huge",
     bubbleWidth: "wide",
     bubbleHeight: Infinity,

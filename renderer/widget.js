@@ -89,6 +89,22 @@
         bubbleSize: 3,
         bubbleWidth: 200,
         bubbleHeight: 108,
+        bubbleShowTools: "auto",
+        bubbleShowPhases: "auto",
+        bubbleShowText: true,
+        bubbleToolCategories: [
+          "read",
+          "edit",
+          "command",
+          "search",
+          "web",
+          "git",
+          "test",
+          "image",
+          "plan",
+          "other",
+        ],
+        bubbleAutoHideSec: 6,
         themePreset: "claude",
         colorMode: "auto",
         radiusStyle: "auto",
@@ -104,6 +120,18 @@
         },
       };
   const BUBBLE_SCOPES = ["quiet", "summary", "all"];
+  const TOOL_CATEGORIES = appearance?.toolCategories || [
+    "read",
+    "edit",
+    "command",
+    "search",
+    "web",
+    "git",
+    "test",
+    "image",
+    "plan",
+    "other",
+  ];
   const NOTABLE_PHASES = new Set([
     "waiting-subagents",
     "compacting",
@@ -448,6 +476,28 @@
         typeof raw.bubbleHeight === "number" && Number.isFinite(raw.bubbleHeight)
           ? Math.round(Math.max(56, Math.min(320, raw.bubbleHeight)) / 8) * 8
           : defaults.bubbleHeight,
+      bubbleShowTools: ["auto", "on", "off"].includes(raw.bubbleShowTools)
+        ? raw.bubbleShowTools
+        : defaults.bubbleShowTools,
+      bubbleShowPhases: ["auto", "on", "off"].includes(raw.bubbleShowPhases)
+        ? raw.bubbleShowPhases
+        : defaults.bubbleShowPhases,
+      bubbleShowText:
+        typeof raw.bubbleShowText === "boolean"
+          ? raw.bubbleShowText
+          : defaults.bubbleShowText,
+      bubbleToolCategories: Array.isArray(raw.bubbleToolCategories)
+        ? TOOL_CATEGORIES.filter((cat) =>
+            raw.bubbleToolCategories.includes(cat),
+          )
+        : [...(defaults.bubbleToolCategories || TOOL_CATEGORIES)],
+      bubbleAutoHideSec:
+        typeof raw.bubbleAutoHideSec === "number" &&
+        Number.isFinite(raw.bubbleAutoHideSec)
+          ? raw.bubbleAutoHideSec <= 0
+            ? 0
+            : Math.round(Math.max(3, Math.min(30, raw.bubbleAutoHideSec)))
+          : defaults.bubbleAutoHideSec,
       themePreset: ["claude", "cream", "codex", "lavender"].includes(
         raw.themePreset,
       )
@@ -509,6 +559,9 @@
       Math.min(safe.width, innerWidth) < 380,
     );
     $("max-tasks-value").textContent = String(safe.maxTasks);
+    if (bubbleOpen) {
+      startBubbleTimer();
+    }
     scheduleWindowFit();
   }
 
@@ -895,6 +948,117 @@
     return t(map[key] || key, values);
   }
 
+  const TOOL_ACTION_MAP = {
+    read_file: "read",
+    view_file: "read",
+    view_file_outline: "read",
+    view_code_item: "read",
+    open_file: "read",
+    cat: "read",
+    read: "read",
+    list_resources: "read",
+    read_resource: "read",
+    edit_file: "edit",
+    write_file: "edit",
+    replace_file_content: "edit",
+    multi_replace_file_content: "edit",
+    apply_patch: "edit",
+    str_replace: "edit",
+    create_file: "edit",
+    delete_file: "edit",
+    write: "edit",
+    edit: "edit",
+    patch: "edit",
+    run_command: "command",
+    bash: "command",
+    shell: "command",
+    exec: "command",
+    terminal: "command",
+    powershell: "command",
+    command: "command",
+    command_status: "command",
+    send_command_input: "command",
+    grep_search: "search",
+    find_by_name: "search",
+    search_files: "search",
+    list_dir: "search",
+    glob: "search",
+    grep: "search",
+    rg: "search",
+    ls: "search",
+    find: "search",
+    codegraph_explore: "search",
+    search_code: "search",
+    search_web: "web",
+    web_search: "web",
+    "tavily-search": "web",
+    "tavily-extract": "web",
+    browser_navigate: "web",
+    browser_read: "web",
+    web_fetch: "web",
+    fetch: "web",
+    curl: "web",
+    test: "test",
+    pytest: "test",
+    jest: "test",
+    vitest: "test",
+    screenshot: "image",
+    image: "image",
+    generate_image: "image",
+    enter_plan_mode: "plan",
+    exit_plan_mode: "plan",
+  };
+
+  function classifyToolAction(toolName) {
+    const trimmed = String(toolName || "").trim();
+    if (!trimmed) return "other";
+    const shortName = trimmed.split(/[:/\\]/).pop().split("__").pop().toLowerCase();
+    let category = TOOL_ACTION_MAP[shortName] || "";
+    if (!category) {
+      if (/^(git_|github|create_pull_request|push_files|merge_pull_request)/.test(shortName)) {
+        category = "git";
+      } else if (/(?:^|_)(read|view)_/.test(shortName)) {
+        category = "read";
+      } else if (/(?:^|_)(edit|write|patch|replace)_/.test(shortName)) {
+        category = "edit";
+      } else if (/(?:^|_)(search|grep|find|list)_/.test(shortName)) {
+        category = "search";
+      } else if (/(?:^|_)(test|pytest|vitest)/.test(shortName)) {
+        category = "test";
+      } else if (/(?:^|[-_])(browser|web|fetch)/.test(shortName)) {
+        category = "web";
+      }
+    }
+    return TOOL_CATEGORIES.includes(category) ? category : "other";
+  }
+
+  function formatToolAction(toolName, status = "success") {
+    const trimmed = String(toolName || "").trim();
+    if (!trimmed) return "";
+    const category = classifyToolAction(trimmed);
+    if (category !== "other") {
+      const action = t(`widget.tool.action.${category}`);
+      if (action && action !== `widget.tool.action.${category}`) {
+        return t(
+          status === "error"
+            ? "widget.tool.friendly.error"
+            : "widget.tool.friendly.done",
+          { action },
+        );
+      }
+    }
+    return pCopy(status === "error" ? "tool.error" : "tool.done", {
+      tool: trimmed,
+    });
+  }
+
+  function workingBubbleAutoHideMs() {
+    const sec = Number(settings.bubbleAutoHideSec);
+    if (!Number.isFinite(sec)) return 6000;
+    if (sec <= 0) return 0;
+    return Math.round(Math.max(3, Math.min(30, sec))) * 1000;
+  }
+
   function workingBubbleText(task) {
     const phaseKey = {
       "waiting-model": "phase.waitingModel",
@@ -904,9 +1068,7 @@
       recovering: "phase.recovering",
     }[task.activityPhase];
     const toolText = task.lastTool?.name
-      ? pCopy(task.lastTool.status === "error" ? "tool.error" : "tool.done", {
-          tool: task.lastTool.name,
-        })
+      ? formatToolAction(task.lastTool.name, task.lastTool.status)
       : "";
     const candidates = [];
     if (task.progress) {
@@ -986,8 +1148,8 @@
 
   function workingBubbleTextForScope(task, scope) {
     const normalizedScope = scope === "milestones" ? "summary" : scope;
-    if (normalizedScope === "all") return workingBubbleText(task);
     if (normalizedScope === "quiet") return null;
+    const showPhases = settings.bubbleShowPhases !== "off";
     const phaseKey = NOTABLE_PHASES.has(task.activityPhase)
       ? {
           "waiting-subagents": "phase.waitingSubagents",
@@ -997,28 +1159,51 @@
         }[task.activityPhase]
       : null;
     const candidates = [];
-    if (
-      summariesEnabled &&
-      ["all", "batched"].includes(persona?.summaryStates)
-    ) {
-      if (task.summaryProgress) {
+    if (normalizedScope === "summary") {
+      if (summariesEnabled && task.summaryProgress) {
         candidates.push({
           at: task.summaryProgressAt || task.progressAt || 1,
           priority: 3,
           text: task.summaryProgress,
         });
       }
-    } else if (task.progress) {
-      candidates.push({
-        at: task.progressAt || 1,
-        priority: 3,
-        text: task.progress,
-      });
+    } else if (normalizedScope === "all") {
+      if (summariesEnabled && task.summaryProgress) {
+        candidates.push({
+          at: task.summaryProgressAt || task.progressAt || 1,
+          priority: 4,
+          text: task.summaryProgress,
+        });
+      }
+      if (
+        settings.bubbleShowText !== false &&
+        task.progress &&
+        task.progressSource !== "summary"
+      ) {
+        candidates.push({
+          at: task.progressAt || 1,
+          priority: 3,
+          text: task.progress,
+        });
+      }
+      if (settings.bubbleShowTools !== "off" && task.lastTool?.name) {
+        const category = classifyToolAction(task.lastTool.name);
+        const allowedTools = Array.isArray(settings.bubbleToolCategories)
+          ? settings.bubbleToolCategories
+          : TOOL_CATEGORIES;
+        if (allowedTools.includes(category)) {
+          candidates.push({
+            at: task.lastToolAt || 0,
+            priority: 2,
+            text: formatToolAction(task.lastTool.name, task.lastTool.status),
+          });
+        }
+      }
     }
-    if (phaseKey) {
+    if (showPhases && phaseKey) {
       candidates.push({
         at: task.activityAt || 0,
-        priority: 2,
+        priority: 1,
         text: pCopy(phaseKey),
       });
     }
@@ -1044,7 +1229,7 @@
         dismissible: true,
       };
     }
-    if (task.state === "summarizing" && scope !== "all") {
+    if (task.state === "summarizing") {
       return null;
     }
     return taskMessage(task);
@@ -1096,17 +1281,25 @@
   function startBubbleTimer() {
     stopBubbleTimer();
     const item = bubbleItems.find((value) => value.id === bubbleId);
-    const shouldAutoHide =
-      item && (item.state === "working" || item.autoHideMs > 0);
+    const workMs = workingBubbleAutoHideMs();
+    const autoMs = item
+      ? item.autoHideMs > 0
+        ? item.autoHideMs
+        : item.state === "working"
+          ? workMs
+          : 0
+      : 0;
     if (
       !bubbleOpen ||
-      !shouldAutoHide ||
+      !autoMs ||
       expandedBubble ||
       drag ||
       $("bubble").matches(":hover, :focus-within")
-    )
+    ) {
+      bubbleRemaining = autoMs || 0;
       return;
-    const duration = Math.max(100, bubbleRemaining || item.autoHideMs || 6000);
+    }
+    const duration = Math.max(100, bubbleRemaining || autoMs);
     bubbleDeadline = performance.now() + duration;
     bubbleTimer = setTimeout(() => {
       if (item.localId && item.autoHideMs > 0) {
@@ -1241,12 +1434,17 @@
       expandedBubble = false;
       $("bubble").classList.remove("expanded");
     }
-    const shouldRenewTimer =
-      newMessage ||
-      (contentChanged &&
-        (current.state === "working" || current.autoHideMs > 0));
+    const isAutoHiding =
+      current.autoHideMs > 0 ||
+      (current.state === "working" && workingBubbleAutoHideMs() > 0);
+    const shouldRenewTimer = newMessage || (contentChanged && isAutoHiding);
     if (shouldRenewTimer) {
-      bubbleRemaining = current.autoHideMs || 6000;
+      bubbleRemaining =
+        current.autoHideMs > 0
+          ? current.autoHideMs
+          : current.state === "working"
+            ? workingBubbleAutoHideMs()
+            : 0;
       clearTimeout(bubbleTimer);
       bubbleDeadline = 0;
     }
@@ -1282,6 +1480,7 @@
     }
     syncBubbleOverflow(current);
     if (shouldRenewTimer) startBubbleTimer();
+    else if (!isAutoHiding) stopBubbleTimer();
     scheduleWindowFit();
   }
 
@@ -2139,7 +2338,21 @@
           JSON.stringify(nextWidgetSettings) !==
           JSON.stringify(committedSettings)
         ) {
+          const autoHideChanged =
+            nextWidgetSettings.bubbleAutoHideSec !==
+            committedSettings.bubbleAutoHideSec;
           committedSettings = normalizeClientSettings(nextWidgetSettings);
+          if (autoHideChanged && bubbleOpen) {
+            const cur = bubbleItems.find((value) => value.id === bubbleId);
+            if (cur?.state === "working" && !cur.autoHideMs) {
+              clearTimeout(bubbleTimer);
+              bubbleDeadline = 0;
+              bubbleRemaining =
+                nextWidgetSettings.bubbleAutoHideSec <= 0
+                  ? 0
+                  : nextWidgetSettings.bubbleAutoHideSec * 1000;
+            }
+          }
           if (viewMode === "settings") {
             settings = normalizeClientSettings({
               ...nextWidgetSettings,

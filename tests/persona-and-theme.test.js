@@ -141,10 +141,11 @@ test("persona prompt builder respects callName, style, emoji policy, states, and
     "important",
     "completed",
   ]);
-  assert.deepEqual(SUMMARY_BATCH_SIZES, [2, 3, 5, 8]);
+  assert.deepEqual(SUMMARY_BATCH_SIZES, [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.throws(() => validatePersonaSettings({ preset: "invalid" }), /无效/);
   assert.throws(() => validatePersonaSettings({ emojiMode: "spam" }), /无效/);
-  assert.throws(() => validatePersonaSettings({ summaryBatchSize: 1 }), /无效/);
+  assert.throws(() => validatePersonaSettings({ summaryBatchSize: 0 }), /无效/);
+  assert.throws(() => validatePersonaSettings({ summaryBatchSize: 9 }), /无效/);
 
   const custom = normalizePersonaSettings({
     preset: "custom",
@@ -520,4 +521,24 @@ test("batched trigger accumulates N working steps, flushes on 45s timeout, and p
   assert.ok(calls.at(-1).system.includes("陈工"));
   assert.ok(calls.at(-1).system.includes("输出详细技术结论"));
   assert.equal(host.settings.petPersona.callName, "陈永群");
+
+  // batchSize=1 summarizes immediately in batched mode without waiting for additional steps
+  const callsBeforeSingle = calls.length;
+  host.settings.petPersona = { ...host.settings.petPersona, summaryStates: "batched", summaryBatchSize: 1 };
+  clock += 16000;
+  host.messages.push({ id: "tool-8", sessionId: "s1", turnId: "t1", role: "tool", toolName: "read_file", toolStatus: "success" });
+  await activity.snapshot();
+  await flush();
+  assert.equal(calls.length, callsBeforeSingle + 1);
+  const singlePayload = JSON.parse(calls.at(-1).messages[0].content);
+  assert.equal(singlePayload.batched, false);
+  assert.equal(singlePayload.batchCount, 1);
+
+  // bubbleScope="quiet" locks out working-progress AI summary requests even if summaryStates is batched
+  host.settings.petWidget = { bubbleScope: "quiet" };
+  clock += 16000;
+  host.messages.push({ id: "tool-9", sessionId: "s1", turnId: "t1", role: "tool", toolName: "edit_file", toolStatus: "success" });
+  await activity.snapshot();
+  await flush();
+  assert.equal(calls.length, callsBeforeSingle + 1);
 });
