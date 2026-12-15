@@ -800,3 +800,63 @@ test("exposes normalized pending asks and submits confirmed answers via agent/as
   // Malformed/private ask entries without requestId are ignored safely
   assert.deepEqual(normalizePendingAsks([{ questions: ["private"] }], "s1"), []);
 });
+
+test("history requests high contentLimit, preserves long replies, strips host truncation markers, and closes unclosed fences", async () => {
+  const { activity, host, calls } = fixture();
+  const full5k = "第一段正文，包含完整输出内容。".repeat(250);
+  const oversized = "A".repeat(19999) + "😀尾随文字";
+
+  host.items = [
+    message("a", "t1", "请给出详细实现", { id: "u1", role: "user" }),
+    message("a", "t1", full5k, { id: "a1" }),
+    message("a", "t2", "代码片段如下\n```js\nconst a = 1;\n\n[truncated for display; the full content remains in the transcript]", { id: "a2" }),
+    message("a", "t3", "半截提示\n[truncated for display; the full content remains in the transcrip", { id: "a3" }),
+    message("a", "t4", oversized, { id: "a4" }),
+  ];
+  host.running = ["a"];
+
+  const res = await activity.history("a", 5);
+  assert.equal(res.available, true);
+  const getCall = calls.find(([op]) => op === "session/get");
+  assert.ok(getCall && getCall[1]?.[0]?.contentLimit >= 16000);
+
+  const flat = res.rounds.flatMap((r) => r.messages);
+  const msg1 = flat.find((m) => m.id === "a1");
+  const msg2 = flat.find((m) => m.id === "a2");
+  const msg3 = flat.find((m) => m.id === "a3");
+  const msg4 = flat.find((m) => m.id === "a4");
+
+  assert.equal(msg1.content, full5k);
+  assert.equal(msg1.truncated, undefined);
+
+  assert.equal(msg2.truncated, true);
+  assert.ok(!/truncated for display/i.test(msg2.content));
+  assert.ok(msg2.content.endsWith("\n```"), "expected unclosed code fence to be closed cleanly");
+
+  assert.equal(msg3.truncated, true);
+  assert.equal(msg3.content, "半截提示");
+
+  assert.equal(msg4.truncated, true);
+  assert.ok(msg4.content.length <= 20000);
+  assert.equal(msg4.content.includes("\uFFFD"), false);
+  const lastCode = msg4.content.charCodeAt(msg4.content.length - 1);
+  assert.ok(!(lastCode >= 0xd800 && lastCode <= 0xdbff), "must not split UTF-16 surrogate pairs");
+
+  // Also ensure working progress snippet strips host truncation markers cleanly
+  host.items = [
+    {
+      id: "w1",
+      sessionId: "a",
+      turnId: "tw",
+      role: "assistant",
+      status: "streaming",
+      content: "正在检查状态\n\n[truncated for display; the full content remains in the transcript]",
+    },
+  ];
+  const snap = await activity.snapshot();
+  const taskA = snap.tasks.find((t) => t.id === "a");
+  assert.ok(taskA);
+  if (taskA.progress) {
+    assert.ok(!/truncated for display/i.test(taskA.progress));
+  }
+});

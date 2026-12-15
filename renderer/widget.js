@@ -1959,6 +1959,19 @@
           toggle.dataset.toggleMessage = msgKey;
           msgEl.append(toggle);
         }
+        if (msg.truncated && (!isLong || isOpen)) {
+          const note = node("div", "history-truncated-note");
+          note.append(node("span", "", t("widget.history.truncated")));
+          const openBtn = node(
+            "button",
+            "history-open-full",
+            t("widget.history.openFull"),
+          );
+          openBtn.type = "button";
+          openBtn.dataset.openSession = task.id;
+          note.append(openBtn);
+          msgEl.append(note);
+        }
         turnEl.append(msgEl);
       }
       historyList.append(turnEl);
@@ -2928,6 +2941,17 @@
       if (expandedMessages.has(key)) expandedMessages.delete(key);
       else expandedMessages.add(key);
       render();
+      return;
+    }
+    const openFull = event.target.closest("[data-open-session]");
+    if (openFull) {
+      try {
+        await bridge.invoke("pet.widget.openSession", {
+          sessionId: openFull.dataset.openSession,
+        });
+      } catch {
+        say("session", t("widget.openError"), "", "error");
+      }
     }
   });
 

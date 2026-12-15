@@ -1229,6 +1229,31 @@ body {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.history-truncated-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35em 0.6em;
+  margin-top: 0.45em;
+  padding-top: 0.4em;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: var(--ui-small-size);
+  line-height: 1.4;
+}
+.history-open-full {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--ui-small-size);
+  font-weight: var(--font-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.history-open-full:hover {
+  color: var(--accent-hover);
+}
 
 /* Interactive Pending Question Card (AskUser) */
 .task-ask-slot {

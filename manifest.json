@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.pet-companion",
   "name": "Pixel Pet Companion",
-  "version": "2.7.2",
+  "version": "2.7.3",
   "description": "Browse community pixel pets and keep one in a floating companion window.",
   "author": "Local",
   "engines": {
@@ -25,7 +25,7 @@
     "creative",
     "productivity"
   ],
-  "changelog": "2.7.2: Unify Pet Size and Bubble controls under Settings -> Pet & Bubble with true 1:1 live sprite/scale preview; lock Results-only mode to key outcomes without mid-run AI summary trigger customization; dedicate Milestones mode strictly to batched AI stage summaries (1-8 step slider); add toggleable public progress text and 10 tool-category filters for Live updates mode; restyle frosted floating bubbles with configurable auto-hide duration (4s/6s/10s/15s/stay visible), humanize tool actions, and suppress noisy waiting-model/summarizing transition bubbles.",
+  "changelog": "2.7.3: Fix history expansion showing garbled half-cut host truncation text ('...transcrip') by raising session/get history contentLimit from 1800 to 16000 chars and plugin cap to 20000 chars, stripping trailing host truncation markers into a clean truncated flag, auto-closing unclosed Markdown code fences, and displaying a localized truncation notice with a direct Open Session link inside expanded task messages.",
   "main": "main.js",
   "net": {
     "domains": [
